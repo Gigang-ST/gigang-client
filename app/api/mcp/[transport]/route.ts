@@ -23,6 +23,7 @@ import { updateGatheringViaMcp } from "@/lib/mcp/update-gathering";
 import { listKakaoRoomMembers } from "@/lib/mcp/list-kakao-room-members";
 import { listGatheringAttendanceHistory } from "@/lib/mcp/gathering-attendance-history";
 import { listMemberNoshowsViaMcp, markGatheringNoshowViaMcp } from "@/lib/mcp/gathering-noshow";
+import { addGatheringAttendanceViaMcp, cancelGatheringAttendanceViaMcp } from "@/lib/mcp/gathering-attendance";
 import {
   BALANCES_DEFAULT_LIMIT,
   INBOX_DEFAULT_LIMIT,
@@ -187,7 +188,7 @@ async function runDuesTool<T>(
  *
  * 권한: 도구 대부분은 인증된 팀 멤버면 호출할 수 있고, **앱이 관리자에게만 보여주는 것**만
  *   admin 으로 좁힌다(#496) — `send_push`·`send_kakao_notice`·`list_members_attendance`·
- *   `list_kakao_room_members`·`list_gathering_attendance_history`·`mark_gathering_noshow`·`list_member_noshows`·`create_gathering` 은 도구째, `get_member_profile` 의 생년월일·성별(+ `list_recent_members` 포함 시작 정보)과 `list_gathering_non_attendees` 의 참석
+ *   `list_kakao_room_members`·`list_gathering_attendance_history`·`mark_gathering_noshow`·`list_member_noshows`·`cancel_gathering_attendance`·`add_gathering_attendance`·`create_gathering` 은 도구째, `get_member_profile` 의 생년월일·성별(+ `list_recent_members` 포함 시작 정보)과 `list_gathering_non_attendees` 의 참석
  *   통계는 필드 단위로. 판정은 전부 `ctx.is_admin` 이며, 게이트는 도구 핸들러가 아니라
  *   **쿼리·발송 함수 안**에 있다(호출부가 늘어도 새지 않게).
  *
@@ -529,6 +530,69 @@ const handler = createMcpHandler(
         },
       },
       async (args, extra) => runTool(extra, (ctx, supabase) => listMemberNoshowsViaMcp(supabase, ctx, args)),
+    );
+
+    server.registerTool(
+      "cancel_gathering_attendance",
+      {
+        title: "모임 참석 취소(운영진, 노쇼 아님)",
+        description:
+          "회원의 모임 참석을 운영진이 **노쇼 없이** 취소합니다(본인 요청 대리 취소·출석 정정). 운영진(admin) 전용입니다. " +
+          "gathering_id(uuid)·member_id(uuid)·reason(**필수**, 예: '본인 요청 취소', 500자 이내)을 주세요. " +
+          "취소 이력에 처리자(운영진)·사유가 남아 본인 취소와 구분되고(list_gathering_attendance_history 에서 by=admin), 노쇼 횟수에는 잡히지 않습니다. " +
+          "참석 행이 지워지므로 출석·PB클래스 집계에서 빠지고, 정원이 찬 모임이면 본인 취소처럼 대기자가 올라갑니다. " +
+          "**dry_run 기본값은 true** 입니다 — 먼저 그대로 불러 대상·모임을 사용자에게 확인받은 뒤 dry_run=false 로 실제 처리하세요. " +
+          "이미 참석자가 아니면 오류 대신 status=not_attending 으로 답합니다. " +
+          "알림은 기본으로 보내지 않습니다 — notify_member=true 면 당사자에게 취소 알림(사유 포함), notify=true 면 대기열 승급·빈 자리 알림이 나갑니다. " +
+          "노쇼로 남겨야 하면 mark_gathering_noshow 를 쓰세요.",
+        inputSchema: {
+          gathering_id: z.string().uuid("gathering_id 는 uuid 여야 합니다."),
+          member_id: z.string().uuid("member_id 는 uuid 여야 합니다."),
+          reason: z.string().min(1, "사유를 입력하세요.").max(500).describe("취소 사유(필수). 예: '본인 요청 취소'"),
+          notify_member: z.boolean().optional().describe("true 면 당사자에게 취소 알림. 기본 false."),
+          notify: z.boolean().optional().describe("true 면 대기열 승급·빈 자리 알림. 기본 false."),
+          dry_run: z.boolean().optional().describe("기본 true(미리보기). 실제로 취소하려면 false."),
+        },
+      },
+      async (args, extra) =>
+        runTool(extra, async (ctx, supabase) => {
+          const result = await cancelGatheringAttendanceViaMcp(supabase, ctx, args);
+          if (result.status === "canceled") {
+            // 앱 관리자 참석 취소와 같은 무효화 — 홈 캘린더 칩·모임 상세의 참석자 수
+            revalidateTag(teamCacheTag(HOME_CALENDAR_CACHE_TAG, ctx.team_id), "max");
+            revalidatePath(`/gatherings/${args.gathering_id}`);
+          }
+          return result;
+        }),
+    );
+
+    server.registerTool(
+      "add_gathering_attendance",
+      {
+        title: "모임 참석 추가(운영진)",
+        description:
+          "회원을 모임 참석자로 운영진이 넣습니다(현장 참석 확인·출석 정정). 운영진(admin) 전용입니다. " +
+          "관리자 화면의 참석 추가와 같아 정원·참여조건을 보지 않고, 승인제 모임이면 승인 처리까지 함께 됩니다. 대상은 우리 팀 활동 회원만입니다. " +
+          "gathering_id(uuid)·member_id(uuid)와 reason(선택, 예: '현장 참석 확인')을 주세요 — 처리자·사유는 감사 기록에 남습니다. " +
+          "참석이 되면 포인트 적립 등 참석과 똑같이 따라옵니다. " +
+          "**dry_run 기본값은 true** 입니다 — 먼저 그대로 불러 대상·모임(정원 초과면 warnings)을 확인받은 뒤 dry_run=false 로 실제 추가하세요. " +
+          "이미 참석자면 오류 대신 status=already_attending 으로 답합니다. 알림은 보내지 않습니다.",
+        inputSchema: {
+          gathering_id: z.string().uuid("gathering_id 는 uuid 여야 합니다."),
+          member_id: z.string().uuid("member_id 는 uuid 여야 합니다."),
+          reason: z.string().max(500).optional().describe("추가 사유(선택). 예: '현장 참석 확인'"),
+          dry_run: z.boolean().optional().describe("기본 true(미리보기). 실제로 추가하려면 false."),
+        },
+      },
+      async (args, extra) =>
+        runTool(extra, async (ctx, supabase) => {
+          const result = await addGatheringAttendanceViaMcp(supabase, ctx, args);
+          if (result.status === "added") {
+            revalidateTag(teamCacheTag(HOME_CALENDAR_CACHE_TAG, ctx.team_id), "max");
+            revalidatePath(`/gatherings/${args.gathering_id}`);
+          }
+          return result;
+        }),
     );
 
     server.registerTool(
