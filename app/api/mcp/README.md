@@ -29,7 +29,7 @@
 4. 안 쓰는 토큰은 같은 화면에서 **폐기**할 수 있습니다. 폐기 즉시 접속이 차단됩니다.
 
 - 토큰은 **본인 것만** 보이고 폐기할 수 있습니다.
-- 조회는 대체로 팀 멤버면 누구나. **알림 발송(`send_push`)·단톡방 공지(`send_kakao_notice`)·단톡방 참여자 대조(`list_kakao_room_members`)·모임 참석 신청·취소 이력(`list_gathering_attendance_history`)·노쇼 처리·이력(`mark_gathering_noshow`·`list_member_noshows`)·운영진 참석 취소·추가(`cancel_gathering_attendance`·`add_gathering_attendance`)·멤버 참석 현황(`list_members_attendance`)은 owner/admin 역할만** 됩니다(§4 권한 경계).
+- 조회는 대체로 팀 멤버면 누구나. **알림 발송(`send_push`)·단톡방 공지(`send_kakao_notice`)·단톡방 참여자 대조(`list_kakao_room_members`)·기간 팀 모임 목록(`list_gatherings`)·모임 참석 신청·취소 이력(`list_gathering_attendance_history`)·노쇼 처리·이력(`mark_gathering_noshow`·`list_member_noshows`)·운영진 참석 취소·추가(`cancel_gathering_attendance`·`add_gathering_attendance`)·멤버 참석 현황(`list_members_attendance`)은 owner/admin 역할만** 됩니다(§4 권한 경계).
 
 ---
 
@@ -72,6 +72,7 @@ AI에게 자연어로 물으면 아래 도구를 알아서 호출합니다. **"�
 | `whoami` | — | 내 신원(mem_id·team·admin 여부) 확인 | 멤버 |
 | `list_today_gatherings` | `date?`(YYYY-MM-DD, 기본 오늘) | 오늘(또는 지정일) 모임 + **모임 설명(난이도)** + 각 참석자 수 | 멤버 |
 | `list_my_gatherings` | `from?`·`to?`(YYYY-MM-DD, KST, 기본 오늘 ~ +30일) | **내가 참석 신청한** 모임(시작 시각 오름차순) — 모임 id·이름·종류·시작/종료·장소·참석자 수·내 신청 시각. 삭제·취소된 모임과 참석 취소한 모임은 빠짐. **본인 것만**(admin 이어도) | 멤버 |
+| `list_gatherings` | `from`·`to`(YYYY-MM-DD, KST, 양끝 포함, 최대 31일), `include_attendees?`(기본 true), `updated_since?`(ISO 시각) | 기간 **팀 모임 전부**(시작 시각 오름차순) — id·이름·종류·종목·시작/종료·장소·정원·작성자·`upd_at`·`del_yn`(삭제·취소도 포함)·참석자 수 + `attendees`[{`mem_id`, `crt_at`}](이름 없음). `updated_since` 면 그 뒤 생성·수정·삭제·참석 신청·취소가 있던 모임만(#776). 읽기 전용 | **admin** |
 | `list_recent_members` | `limit?`(기본 10) | 최근 가입 멤버 + **러닝 프로필(가까운 역·평균 거리·페이스·가입 목적)** + **시작 정보(경력·주간 거리·자기신고 기록·입력 시각)는 admin 만** | 멤버 |
 | `list_members_attendance` | `limit?` | 멤버별 참석 횟수·마지막 참석일(오래 안 나온 순) | **admin** |
 | `get_member_profile` | `member_id`(uuid) 또는 `name` | 멤버 프로필(이름·가입일·역할·소개·아바타 + **생일·성별은 admin 만**) + **러닝 프로필(가까운 역·평균 거리·페이스·가입 목적)** + **시작 정보(경력·주간 거리·자기신고 기록·입력 시각)는 admin 만** | 멤버 |
@@ -232,6 +233,7 @@ AI에게 자연어로 물으면 아래 도구를 알아서 호출합니다. **"�
 | `mark_gathering_noshow`·`list_member_noshows` (도구째) | 참석을 빼는 쓰기와 회원별 노쇼 이력은 운영 판단용입니다(#759) |
 | `cancel_gathering_attendance`·`add_gathering_attendance` (도구째) | 남의 참석을 빼고 넣는 쓰기 — 앱에서도 관리자 화면에만 있습니다(#782) |
 | `list_gathering_attendance_history` (도구째) | 누가 언제 참석을 취소했는지는 노쇼 판단용 운영 정보입니다(#758) |
+| `list_gatherings` (도구째) | 모임마다 참석자 id 가 실려 누가 어느 모임에 나왔는지가 통째로 나갑니다(#776) |
 | `list_kakao_room_members` (도구째) | 단톡방 참여자 이름은 개인정보입니다(#749). 읽기 전용이라도 admin 에게만 |
 | `create_gathering` (도구째) | 쓰기 — 만드는 순간 팀 전원에게 새 모임 알림이 나갑니다 |
 | `create_competition` (도구째) | 쓰기 — 대회는 팀 공용 데이터라 마구 만들면 목록이 오염됩니다. 앱의 서버 액션보다 좁게 둡니다 |
