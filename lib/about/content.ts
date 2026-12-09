@@ -40,7 +40,7 @@ export const PENDING_REGULAR_RUN = {
 export const PENDING_TIMELINE = [
   { when: "2024.04", title: "양재천에서 시작", text: "같이 뛸 사람 몇 명이 모인 게 시작이었습니다." },
   { when: "2024 ~ 2025", title: "정기런이 생기다", text: "격주 수요일 저녁, 수준별 조로 나눠 뜁니다." },
-  { when: "2026", title: "종목이 늘다", text: "하이록스, 트레일, 동계 훈련 PB클래스. 종목마다 팀이 생겼습니다." },
+  { when: "2026", title: "종목이 늘다", text: "하이록스, 트레일, 겨울엔 PB클래스까지 하게 됐습니다." },
   { when: "지금", title: "스포츠팀 기강", text: "활동 지역은 양재천, 강남, 교대, 대치유수지, 한강." },
 ] as const;
 
@@ -67,10 +67,10 @@ export const ABOUT_STORY = {
   tag: "01 STORY",
   title: ["혼자 하면 쉬게 되고,", "같이 하면 뛰게 됩니다."],
   paragraphs: [
-    ["기강은 2024년 4월 23일에 시작했습니다.", "양재천에서 같이 뛸 사람을 모으는 것으로요."],
-    ["지금은 하이록스, 트레일도 합니다.", "같이 훈련하고, 같이 대회에 나갑니다."],
+    ["2024년 4월 23일, 양재천에서", "같이 뛸 사람 몇 명이 모인 게 시작이었습니다."],
+    ["지금은 하이록스와 트레일도 합니다.", "훈련도 같이 하고, 대회도 같이 나갑니다."],
   ],
-  strong: ["러닝클럽이 아니라 스포츠팀입니다.", "종목이 늘어도 기세는 그대로입니다."],
+  strong: ["러닝클럽이 아니라 스포츠팀입니다.", "종목이 늘었다고 기세가 줄진 않았습니다."],
   photoAlt: "기강 단체 사진",
 } as const;
 
@@ -92,7 +92,7 @@ export type AboutCard = {
 export const ABOUT_WHAT = {
   tag: "02 WHAT WE DO",
   title: ["종목은 여럿,", "팀은 하나."],
-  lead: ["한 팀에 종목이 여럿 있습니다.", "하고 싶은 것부터 오면 됩니다."],
+  lead: ["다 할 필요는 없습니다.", "관심 가는 것부터 나오면 됩니다."],
   cards: [
     {
       key: "run",
@@ -102,9 +102,9 @@ export const ABOUT_WHAT = {
       photoAlt: "정기런 트랙 인터벌",
       position: "center 40%",
       label: "RUN",
-      body: [[PENDING_REGULAR_RUN.schedule, PENDING_REGULAR_RUN.groups], ["처음이어도 내 조가 있습니다."]],
-      getBold: "기강 러너",
-      getRest: "가 되는 곳",
+      body: [[PENDING_REGULAR_RUN.schedule, PENDING_REGULAR_RUN.groups], ["처음 뛰는 사람도 들어갈 조가 있습니다."]],
+      getBold: "처음이라면",
+      getRest: " 정기런부터",
     },
     {
       key: "hyrox",
@@ -113,9 +113,9 @@ export const ABOUT_WHAT = {
       photo: ABOUT_PHOTO.hyrox,
       photoAlt: "하이록스 훈련",
       position: "center",
-      body: [["러닝과 8개 운동 스테이션.", "일정에서 같이 연습하고, 대회도 같이 나갑니다."]],
-      getBold: "하이록스 선수",
-      getRest: "가 되는 곳",
+      body: [["달리기와 운동 스테이션 8개를 번갈아 하는 종목입니다.", "일정에 연습이 올라오면 같이 하고, 대회도 같이 나갑니다."]],
+      getBold: "달리기에 근력까지",
+      getRest: " 해 보고 싶다면",
     },
     {
       key: "trail",
@@ -125,8 +125,8 @@ export const ABOUT_WHAT = {
       photoAlt: "트레일 정상 단체 사진",
       position: "center 35%",
       body: [["산길을 같이 달립니다.", "트레일러닝 일정에 나오면 됩니다."]],
-      getBold: "트레일 러너",
-      getRest: "가 되는 곳",
+      getBold: "도로보다 산",
+      getRest: "이 좋다면",
     },
     {
       key: "pb",
@@ -137,8 +137,8 @@ export const ABOUT_WHAT = {
       position: "center 70%",
       label: "PB CLASS",
       body: [
-        ["12주 동계 훈련.", "기록을 깰 사람과 10K가 처음인 사람이 같이 뜁니다."],
-        ["마지막엔 10K 기록을 잽니다."],
+        ["12주 동안 하는 겨울 훈련입니다.", "기록을 줄이려는 사람도, 10K가 처음인 사람도 같이 뜁니다."],
+        ["마지막 주에 10K 기록을 잽니다."],
       ],
       getBold: "",
       getRest: "사이트 「프로젝트」 탭에서 신청 · 3기 진행 중",
@@ -151,8 +151,8 @@ export const ABOUT_SPIRIT = {
   title: ["NO TIME", "TO BE WEAK."],
   quotes: ["우는 소리 안 하고.", "도전하고.", "하기로 했으면 열심히."],
   paragraphs: [
-    ["에너지 넘치고, 약한 소리 안 하는 기세.", "이게 기강정신입니다."],
-    ["기강정신이 빠진 사람에겐 장난스럽게 긁습니다.", "긁힌 사람은 오기로 이겨냅니다.", "거기까지가 기강입니다."],
+    ["힘들어도 약한 소리 안 하는 것.", "우리는 이걸 기강정신이라고 부릅니다."],
+    ["누가 약한 소리를 하면 장난으로 한마디씩 긁습니다.", "긁힌 사람은 오기로 끝까지 갑니다."],
   ],
 } as const;
 
@@ -164,7 +164,7 @@ export const ABOUT_EVENTS = {
     {
       kicker: "YEAR-END",
       name: "기강의밤",
-      body: ["1년을 같이 보낸 사람들의 송년회.", "먹고 마시고, 한 해 자랑(꺼드럭)을 풀어놓습니다."],
+      body: ["한 해를 같이 달린 사람들끼리 하는 송년회입니다.", "먹고 마시면서 한 해 동안 쌓인 자랑(꺼드럭)을 늘어놓습니다."],
       photo: ABOUT_PHOTO.night,
       photoAlt: "2025 송년회 기강의밤",
     },
@@ -180,22 +180,22 @@ export const ABOUT_EVENTS = {
 
 export const ABOUT_JOIN = {
   tag: "05 JOIN",
-  title: "오는 길은 세 단계입니다.",
+  title: "가입은 이렇게 하면 됩니다.",
   steps: [
     { main: "사이트에서 가입", sub: "gigang.team · 카카오 또는 구글 계정" },
-    { main: "일정에서 모임 골라 참석 누르기", sub: "정기런부터 오면 가장 쉽습니다." },
-    { main: "단톡방에서 같이 이야기", sub: "입장은 홈페이지(gigang.team) 상단 메뉴 ≡ 의 「오픈채팅」에 있습니다." },
+    { main: "일정에서 모임 골라 참석 누르기", sub: "처음이면 정기런이 제일 편합니다." },
+    { main: "단톡방에서 같이 이야기", sub: "gigang.team 오른쪽 위 메뉴(≡) → 「오픈채팅」으로 들어옵니다." },
   ],
   cta: { label: "gigang.team 가입하기", href: "/" },
   contact: "궁금한 건 인스타 DM으로 물어보세요.",
   instagram: { handle: "@team_gigang", href: "https://www.instagram.com/team_gigang/" },
-  note: ["모임 소식과 사진은 인스타에 먼저 올라옵니다.", "사이트는 신청·출석·기록을 하는 곳입니다."],
+  note: ["모임 소식과 사진은 인스타에 먼저 올라옵니다.", "신청·출석·기록은 사이트에서 합니다."],
 } as const;
 
 export const ABOUT_ARCHIVE = {
   tag: "06 VISUAL ARCHIVE",
   title: "기강의 장면들",
-  lead: "모인 날마다 찍은 사진들입니다.",
+  lead: "모일 때마다 찍어 둔 사진입니다.",
   photos: [
     { src: ABOUT_PHOTO.a1, alt: "정기런 출발 단체샷" },
     { src: ABOUT_PHOTO.a2, alt: "인터벌 달리는 모습" },
@@ -215,5 +215,5 @@ export const ABOUT_FOOTER = {
 
 export const ABOUT_META = {
   title: "기강 소개 — No time to be weak",
-  description: "기강은 스포츠팀입니다. 러닝·하이록스·트레일·PB클래스를 같이 훈련하고 대회에도 같이 나가는 서울 팀을 소개합니다.",
+  description: "서울 스포츠팀 기강. 러닝·하이록스·트레일, 겨울엔 PB클래스까지 같이 훈련하고 대회도 같이 나갑니다.",
 } as const;
