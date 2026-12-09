@@ -103,7 +103,7 @@ export function McpTokensClient({ initialTokens, crewName }: Props & { crewName:
         </Caption>
       </div>
 
-      <CardItem className="flex flex-col gap-1.5">
+      <CardItem className="flex min-w-0 flex-col gap-1.5">
         <Micro className="font-semibold uppercase tracking-widest">접속 URL</Micro>
         <Caption className="break-all font-mono text-foreground">{MCP_ENDPOINT_PATH}</Caption>
         <Micro>MCP 클라이언트에 위 경로 앞에 이 팀의 도메인을 붙여 등록하세요.</Micro>
@@ -117,8 +117,9 @@ export function McpTokensClient({ initialTokens, crewName }: Props & { crewName:
             placeholder="이름 (예: 내 노트북, Claude Desktop)"
             maxLength={MCP_TOKEN_LABEL_MAX}
             disabled={isPending}
+            className="min-w-0 flex-1"
           />
-          <Button type="submit" disabled={isPending}>
+          <Button type="submit" disabled={isPending} className="shrink-0">
             발급
           </Button>
         </div>
@@ -166,7 +167,8 @@ export function McpTokensClient({ initialTokens, crewName }: Props & { crewName:
       </div>
 
       <Dialog open={issuedToken !== null} onOpenChange={(open) => !open && setIssuedToken(null)}>
-        <DialogContent>
+        {/* 폰 폭에서 화면 가장자리에 붙지 않게 양옆 1rem을 남긴다 */}
+        <DialogContent className="max-w-[calc(100%-2rem)] rounded-2xl sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>토큰이 발급되었습니다</DialogTitle>
             <DialogDescription>
@@ -174,13 +176,28 @@ export function McpTokensClient({ initialTokens, crewName }: Props & { crewName:
             </DialogDescription>
           </DialogHeader>
 
-          <div className="flex items-center gap-2 rounded-xl border border-border bg-muted px-3.5 py-3">
-            <Caption className="flex-1 overflow-x-auto whitespace-nowrap break-all font-mono text-foreground">
+          {/*
+            토큰은 띄어쓰기 없는 긴 한 덩어리라 줄을 바꾸지 않으면 그리드 열을 밀어
+            다이얼로그째 화면 밖으로 넘친다(#783). 칸 안에서 글자 단위로 줄바꿈하고,
+            복사 버튼은 칸 옆에 붙여 토큰 길이와 상관없이 늘 보이게 한다.
+          */}
+          <div className="flex min-w-0 items-start gap-2 rounded-xl border border-border bg-muted py-2 pl-3.5 pr-2">
+            <Caption className="min-w-0 flex-1 select-all break-all py-1 font-mono text-foreground">
               {issuedToken}
             </Caption>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label={copied ? "복사됨" : "토큰 복사"}
+              onClick={handleCopy}
+              className="shrink-0"
+            >
+              {copied ? <Check className="size-4 text-success" /> : <Copy className="size-4" />}
+            </Button>
           </div>
 
-          <DialogFooter>
+          <DialogFooter className="gap-2 sm:gap-0">
             <Button type="button" variant="outline" onClick={handleCopy} className="gap-2">
               {copied ? <Check className="size-4 text-success" /> : <Copy className="size-4" />}
               {copied ? "복사됨" : "복사"}
