@@ -66,6 +66,8 @@ Before any Next.js work, find and read the relevant doc in `node_modules/next/di
     (`teamOnlyPathRedirect` · `proxy.ts`, #658 — 더보기 소개 줄·사이트맵도 따라 숨는다)
 - **운영 MCP 같이 넣기**: 기능을 추가·변경하면 운영 MCP(`app/api/mcp`, `gigang-ops`) 도구도 **같은 PR에서**
   추가·변경한다. 안 넣을 거면 이유를 PR 본문(템플릿 「운영 MCP 반영」)에 적는다. 절차는 `app/api/mcp/README.md` §7 (ADR-0006)
+  - 새 도구엔 **annotations(`readOnlyHint`·`destructiveHint`)를 꼭 단다** — 외부 자동화가 읽기 전용으로 붙을 때 쓰기 도구를
+    가려내는 표시다. 빠뜨리면 `app/api/mcp/__tests__/tool-annotations.test.ts` 가 실패한다(#777)
 - **멤버 조회**: `getCurrentMember()` (`lib/queries/member.ts`) — React cache()로 같은 렌더 내 중복 쿼리 방지
 - **폼 검증**: Zod 스키마를 `lib/validations/`에 정의하고 React Hook Form과 통합
 - **에이전트 활용**: 작업 영역에 맞는 서브에이전트에 위임할 것 (프론트엔드, 백엔드, DevOps)

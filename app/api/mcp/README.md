@@ -99,6 +99,20 @@ AI에게 자연어로 물으면 아래 도구를 알아서 호출합니다. **"�
 | `list_coupons` | `mem_id?`(admin), `status?`(`active`·`used`·`expired`) | 쿠폰 목록 — admin 은 팀 전체, 일반 회원은 내 쿠폰만 | 인증 멤버 · 회비 사용 팀 |
 | `list_member_workouts` | `member_id`(uuid) 또는 `name`, `from?`·`to?`(YYYY-MM-DD), `limit?`(기본 30, 최대 100) | intervals.icu 를 연결한 회원의 최근 운동 **요약**(날짜·종목·거리·시간·페이스). 연결 안 한 회원은 `connected: false` — 심박·경로 상세와 API 키는 저장·반환하지 않음(#760) | **admin** |
 
+### 읽기/쓰기 표시 — 도구 annotations (#777)
+
+모든 도구가 `tools/list` 에 MCP 표준 annotations 를 싣습니다. **읽기 전용으로만 붙는 자동화는 `readOnlyHint: false` 인 도구를
+부르지 않도록** 클라이언트 쪽에서 막을 수 있습니다(힌트일 뿐 권한이 아닙니다 — 권한은 위 표대로 서버가 다시 판정합니다).
+
+| 구분 | annotations | 도구 |
+|------|-------------|------|
+| 읽기 | `readOnlyHint: true` | `whoami` · 모든 `list_*` · 모든 `get_*` |
+| 쓰기(더하기만) | `readOnlyHint: false`, `destructiveHint: false` | `add_gathering_attendance` · `create_competition` · `register_competition` · `log_hyrox_record` · `log_my_activity` · `log_my_activities` · `upload_dues_xlsx` · `issue_coupons` |
+| 쓰기(지우기·덮기·되돌리기 어려움) | `readOnlyHint: false`, `destructiveHint: true` | `send_push` · `send_kakao_notice` · `mark_gathering_noshow` · `cancel_gathering_attendance` · `create_gathering` · `update_gathering` · `create_sch_post` · `update_my_activity` · `delete_my_activity` · `confirm_dues_txns` · `cancel_dues_txn` · `reclassify_dues_txn` |
+
+`create_gathering`·`create_sch_post` 는 만들기지만 팀 전원에게 알림이 나가 되돌릴 수 없어 destructive 로 둡니다.
+상수는 `lib/mcp/tool-annotations.ts`(`READ_ONLY`·`WRITE_ADDITIVE`·`WRITE_DESTRUCTIVE`).
+
 ### 대회 도구 (#700)
 
 대회를 찾고, 추가하고, 참가 신청을 합니다. 웹의 대회 추가(`createCompetition`)·참가 신청과 **같은 검증·저장 순서**를 탑니다
@@ -451,7 +465,10 @@ AI에게 자연어로 물으면 아래 도구를 알아서 호출합니다. **"�
    권한은 앱과 같게 두고(§4 권한 경계), admin 판정은 핸들러가 아니라 쿼리·발송 함수 안에 둡니다.
 4. **앱 쓰기 경로가 하는 부수효과(캐시 무효화·알림 등)를 MCP 경로에서도 맞춥니다.** 액션의
    `revalidateTag`·`revalidatePath` 등은 각 경로가 따로 맡습니다.
-5. **테스트**를 `app/api/mcp/__tests__/`에 추가합니다.
-6. **이 문서 §4 도구 표**에 한 줄 더하고, 쓰기 도구라면 약속(§4 아래 절)과 §6 트러블슈팅도 갱신합니다.
+5. **annotations 를 단다**(#777) — 등록 설정에 `annotations: READ_ONLY | WRITE_ADDITIVE | WRITE_DESTRUCTIVE`
+   (`lib/mcp/tool-annotations.ts`, 구분은 §4 읽기/쓰기 표시). 빠뜨리거나 이름 접두사(`list_`·`get_` = 읽기,
+   `send_`·`create_`·… = 쓰기)와 어긋나면 `__tests__/tool-annotations.test.ts` 가 실패합니다. 새 접두사면 그 테스트에 넣습니다.
+6. **테스트**를 `app/api/mcp/__tests__/`에 추가합니다.
+7. **이 문서 §4 도구 표**에 한 줄 더하고(쓰기면 §4 읽기/쓰기 표시 표에도), 쓰기 도구라면 약속(§4 아래 절)과 §6 트러블슈팅도 갱신합니다.
 
 문의: 운영/개발 담당(테크리드).
