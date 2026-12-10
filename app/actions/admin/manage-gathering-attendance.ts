@@ -4,7 +4,7 @@ import { revalidatePath, updateTag } from "next/cache";
 import { after } from "next/server";
 
 import { withAdmin, withAdminOrThrow } from "@/lib/actions/auth";
-import { parseCancelResult } from "@/lib/gathering/cancel-result";
+import { adminAddGatheringAttendance, adminCancelGatheringAttendance } from "@/lib/gathering/admin-attendance";
 import { validateCancelReason } from "@/lib/gathering/cancel-reason";
 import { applyGatheringNoshow, listMemberNoshows } from "@/lib/gathering/noshow";
 import { runPromotionFollowups } from "@/lib/gathering/promotion-followup";
@@ -29,22 +29,6 @@ async function verifyGatheringInTeam(
   return !!data;
 }
 
-/** 승인제 모임인가 — 대리 추가·취소가 gthr_aply_rel 까지 손봐야 하는지 가른다. */
-async function isApprovalGathering(
-  db: ReturnType<typeof createAdminClient>,
-  gthrId: string,
-  teamId: string,
-): Promise<boolean> {
-  const { data } = await db
-    .from("gthr_mst")
-    .select("aprv_req_yn")
-    .eq("gthr_id", gthrId)
-    .eq("team_id", teamId)
-    .eq("del_yn", false)
-    .maybeSingle();
-  return !!(data as { aprv_req_yn?: boolean } | null)?.aprv_req_yn;
-}
-
 /**
  * 관리자가 특정 모임에서 특정 멤버의 참석을 취소한다 (RLS 우회 — 본인 외 삭제 허용).
  * 취소 = gthr_attd_rel DELETE + gthr_attd_hist(cancel) INSERT 를 원자적으로 처리한다.
@@ -62,45 +46,26 @@ export async function removeGatheringAttendance(gthrId: string, memId: string, r
     const reasonCheck = validateCancelReason(reason);
     if (!reasonCheck.ok) return { ok: false, message: reasonCheck.message };
 
-    // cancel_gthr_attendance RPC 는 service_role 전용. actor 는 처리한 관리자(admin).
-    // 신규 RPC 라 아직 DB 타입 미생성 → untyped 관리자 클라이언트로 호출(gen types 후 교체 예정).
+    // 승인제면 cancel_gthr_application(신청 행까지 정리), 아니면 cancel_gthr_attendance(취소·이력·대기열 승급).
+    // 분기는 MCP(`cancel_gathering_attendance`)와 공유하는 코어가 한다.
     const untyped = createUntypedAdminClient();
-
-    // 승인제 모임이면 참석만 지워선 안 된다 — gthr_aply_rel 이 approved 로 남아
-    // 신청 관리 목록엔 확정으로 보이는데 참석자엔 없는 유령이 된다.
-    // cancel_gthr_application 이 두 테이블을 한 트랜잭션으로 정리한다.
-    if (await isApprovalGathering(db, gthrId, teamId)) {
-      const { data, error } = await untyped.rpc("cancel_gthr_application", {
-        p_gthr_id: gthrId,
-        p_mem_id: memId,
-        p_team_id: teamId,
-        p_actor_cd: "admin",
-        p_actor_mem_id: member.id,
-        p_reason: reasonCheck.value,
-      });
-      if (error) return { ok: false, message: "참석 취소에 실패했습니다" };
-      if (data !== "ok") return { ok: false, message: "취소할 참석 내역이 없습니다" };
-      bustGatheringCaches(gthrId, teamId);
-      return { ok: true, message: null };
-    }
-
-    // RPC 가 취소·이력·**대기열 승급**을 한 트랜잭션으로 처리하고 {승급자, 빈 자리 알림 여부}를
-    // 돌려준다(판정은 SQL gthr_open_seat_notice_yn — 본인 취소·정원 증가와 같은 헬퍼).
-    const { data: cancelRaw, error } = await untyped.rpc("cancel_gthr_attendance", {
-      p_gthr_id: gthrId,
-      p_mem_id: memId,
-      p_actor_cd: "admin",
-      p_actor_mem_id: member.id,
-      p_reason: reasonCheck.value,
+    const result = await adminCancelGatheringAttendance(untyped, {
+      gthrId,
+      memId,
+      teamId,
+      actorMemId: member.id,
+      reason: reasonCheck.value,
     });
-    if (error) return { ok: false, message: "참석 취소에 실패했습니다" };
+    if (!result.ok) {
+      return { ok: false, message: result.code === "not_attending" ? result.message : "참석 취소에 실패했습니다" };
+    }
 
     bustGatheringCaches(gthrId, teamId);
 
     // 운영진이 뺀 것도 자리가 나는 사건이다. 뒷처리(승급 알림 · 빈 자리 알림 · 승급자 칭호)는
     // 본인 취소 경로와 **같은 함수**로 응답 밖에서 돈다 — 예전엔 여기만 칭호 평가가 빠져 있어
     // 운영진 제거로 올라간 사람이 `막차`를 못 받았다(PR #532 점검).
-    const { promoted, notifyOpenSeat } = parseCancelResult(cancelRaw);
+    const { promoted, notifyOpenSeat } = result;
     if (promoted.length > 0 || notifyOpenSeat) {
       const { data: gthrRow } = await db
         .from("gthr_mst")
@@ -163,14 +128,15 @@ export async function addGatheringAttendance(gthrId: string, memId: string) {
 
     // 승인제 모임이면 gthr_aply_rel 에 approved 행도 함께 만들어야 한다 — 안 하면
     // 신청 관리 목록엔 안 보이는데 정원엔 잡히는 유령 확정자가 된다. RPC 가 둘을 묶는다.
-    const untyped = createUntypedAdminClient();
-    const { data, error } = await untyped.rpc("admin_add_gthr_attendance", {
-      p_gthr_id: gthrId,
-      p_mem_id: memId,
-      p_team_id: teamId,
-      p_actor_mem_id: member.id,
+    const result = await adminAddGatheringAttendance(createUntypedAdminClient(), {
+      gthrId,
+      memId,
+      teamId,
+      actorMemId: member.id,
     });
-    if (error || data !== "ok") return { ok: false, message: "참석 추가에 실패했습니다" };
+    if (!result.ok) return { ok: false, message: "참석 추가에 실패했습니다" };
+    // 참석자 수가 바뀐다 — 취소 경로와 같이 턴다(예전엔 추가만 빠져 있었다, #782).
+    bustGatheringCaches(gthrId, teamId);
     return { ok: true, message: null };
   });
 }

@@ -29,7 +29,7 @@
 4. 안 쓰는 토큰은 같은 화면에서 **폐기**할 수 있습니다. 폐기 즉시 접속이 차단됩니다.
 
 - 토큰은 **본인 것만** 보이고 폐기할 수 있습니다.
-- 조회는 대체로 팀 멤버면 누구나. **알림 발송(`send_push`)·단톡방 공지(`send_kakao_notice`)·단톡방 참여자 대조(`list_kakao_room_members`)·모임 참석 신청·취소 이력(`list_gathering_attendance_history`)·노쇼 처리·이력(`mark_gathering_noshow`·`list_member_noshows`)·멤버 참석 현황(`list_members_attendance`)은 owner/admin 역할만** 됩니다(§4 권한 경계).
+- 조회는 대체로 팀 멤버면 누구나. **알림 발송(`send_push`)·단톡방 공지(`send_kakao_notice`)·단톡방 참여자 대조(`list_kakao_room_members`)·기간 팀 모임 목록(`list_gatherings`)·모임 참석 신청·취소 이력(`list_gathering_attendance_history`)·노쇼 처리·이력(`mark_gathering_noshow`·`list_member_noshows`)·운영진 참석 취소·추가(`cancel_gathering_attendance`·`add_gathering_attendance`)·멤버 참석 현황(`list_members_attendance`)은 owner/admin 역할만** 됩니다(§4 권한 경계).
 
 ---
 
@@ -72,6 +72,7 @@ AI에게 자연어로 물으면 아래 도구를 알아서 호출합니다. **"�
 | `whoami` | — | 내 신원(mem_id·team·admin 여부) 확인 | 멤버 |
 | `list_today_gatherings` | `date?`(YYYY-MM-DD, 기본 오늘) | 오늘(또는 지정일) 모임 + **모임 설명(난이도)** + 각 참석자 수 | 멤버 |
 | `list_my_gatherings` | `from?`·`to?`(YYYY-MM-DD, KST, 기본 오늘 ~ +30일) | **내가 참석 신청한** 모임(시작 시각 오름차순) — 모임 id·이름·종류·시작/종료·장소·참석자 수·내 신청 시각. 삭제·취소된 모임과 참석 취소한 모임은 빠짐. **본인 것만**(admin 이어도) | 멤버 |
+| `list_gatherings` | `from`·`to`(YYYY-MM-DD, KST, 양끝 포함, 최대 31일), `include_attendees?`(기본 true), `updated_since?`(ISO 시각) | 기간 **팀 모임 전부**(시작 시각 오름차순) — id·이름·종류·종목·시작/종료·장소·정원·작성자·`upd_at`·`del_yn`(삭제·취소도 포함)·참석자 수 + `attendees`[{`mem_id`, `crt_at`}](이름 없음). `updated_since` 면 그 뒤 생성·수정·삭제·참석 신청·취소가 있던 모임만(#776). 읽기 전용 | **admin** |
 | `list_recent_members` | `limit?`(기본 10) | 최근 가입 멤버 + **러닝 프로필(가까운 역·평균 거리·페이스·가입 목적)** + **시작 정보(경력·주간 거리·자기신고 기록·입력 시각)는 admin 만** | 멤버 |
 | `list_members_attendance` | `limit?` | 멤버별 참석 횟수·마지막 참석일(오래 안 나온 순) | **admin** |
 | `get_member_profile` | `member_id`(uuid) 또는 `name` | 멤버 프로필(이름·가입일·역할·소개·아바타 + **생일·성별은 admin 만**) + **러닝 프로필(가까운 역·평균 거리·페이스·가입 목적)** + **시작 정보(경력·주간 거리·자기신고 기록·입력 시각)는 admin 만** | 멤버 |
@@ -83,6 +84,8 @@ AI에게 자연어로 물으면 아래 도구를 알아서 호출합니다. **"�
 | `list_gathering_attendance_history` | `gathering_id` | 모임 하나의 **현재 참석자(신청 시각)** 와 **취소 이력**(누가·취소 시각·주체·사유)을 돌려줍니다. 각 취소에 `timing`(`before_start` 시작 전 / `after_start` 시작 뒤)과 `minutes_from_start`가 붙어 **노쇼 후보**(시작 뒤 취소)를 바로 가릴 수 있습니다(#758). 읽기 전용 | **admin** |
 | `mark_gathering_noshow` | `gathering_id`, `member_id`/`member_name`, `reason`(필수), `dry_run`, `notify` | 노쇼 회원을 **참석에서 빼고 사유를 남깁니다**(#759). 참석 행이 지워져 출석·PB클래스 집계에서 빠지고, 처리자·시각·사유가 취소 이력에 남습니다. **먼저 `dry_run=true`** 로 대상·처리 후 노쇼 횟수를 확인하세요. 알림은 기본 없음(`notify=true` 일 때만 대기열 승급·빈 자리 알림, 당사자에겐 안 감). 시작 전 모임이면 `warnings` | **admin** |
 | `list_member_noshows` | `member_id`(선택) | 회원별 노쇼 횟수·내역(모임·처리 시각·사유·처리자), 횟수 많은 순. 읽기 전용 | **admin** |
+| `cancel_gathering_attendance` | `gathering_id`, `member_id`, `reason`(필수), `notify_member?`, `notify?`, `dry_run?`(**기본 true**) | 회원 참석을 운영진이 **노쇼 없이** 취소(#782) — 취소 이력에 처리자·사유(by=admin), 노쇼 횟수엔 안 잡힘. 참석 아니면 `status: not_attending`. 알림은 켤 때만(당사자 `notify_member`, 대기열 `notify`) | **admin** |
+| `add_gathering_attendance` | `gathering_id`, `member_id`, `reason?`, `dry_run?`(**기본 true**) | 회원을 운영진이 참석으로 추가(#782) — 관리자 화면과 같은 RPC(정원·조건 무시, 승인제면 승인까지). 활동 회원만, 이미 참석이면 `status: already_attending`, 처리자·사유는 감사 기록. 알림 없음 | **admin** |
 | `create_gathering` | `gthr_nm`, `gthr_type_enm`, `sprt_cd`, `stt_at`, `end_at?`, `loc_txt?`, `desc_txt?`, `max_prt_cnt?`, `dry_run?` | 새 모임(벙) 개설 — 작성자 자동 참석 + 팀 전원 알림 | **admin** |
 | `update_gathering` | `gathering_id`(uuid) + 바꿀 필드만(`gthr_nm`, `stt_at`, `end_at`, `loc_txt`, `max_prt_cnt`, `desc_txt`), `dry_run?`, `notify?` | 모임 수정 — 바뀐 필드 목록·전/후 반환. 알림은 `notify: true` 일 때만 | **모임 작성자 또는 admin** |
 | `create_sch_post` | `sch_nm`, `post_type`(`race_entry`·`sale`·`session`·`general`), `evt_stt_at`, `evt_end_at?`, `url?`, `cont_txt?`, `dry_run?` | 일정 탭에 소식(대회 접수 정보·판매·세션·일반) 등록 — 팀 전원 새 정보 알림 | 멤버 (앱과 같음) |
@@ -95,6 +98,20 @@ AI에게 자연어로 물으면 아래 도구를 알아서 호출합니다. **"�
 | `issue_coupons` | `items`(`mem_id`·`type`·`text`·`amount?`·`exp_dt?`), `dry_run?` | 쿠폰(싱글렛 할인·대회 참가지원·프로젝트 참가비 할인·기타)을 회원별로 기록 — 장부일 뿐 자동 차감 없음 | **admin** · 회비 사용 팀 |
 | `list_coupons` | `mem_id?`(admin), `status?`(`active`·`used`·`expired`) | 쿠폰 목록 — admin 은 팀 전체, 일반 회원은 내 쿠폰만 | 인증 멤버 · 회비 사용 팀 |
 | `list_member_workouts` | `member_id`(uuid) 또는 `name`, `from?`·`to?`(YYYY-MM-DD), `limit?`(기본 30, 최대 100) | intervals.icu 를 연결한 회원의 최근 운동 **요약**(날짜·종목·거리·시간·페이스). 연결 안 한 회원은 `connected: false` — 심박·경로 상세와 API 키는 저장·반환하지 않음(#760) | **admin** |
+
+### 읽기/쓰기 표시 — 도구 annotations (#777)
+
+모든 도구가 `tools/list` 에 MCP 표준 annotations 를 싣습니다. **읽기 전용으로만 붙는 자동화는 `readOnlyHint: false` 인 도구를
+부르지 않도록** 클라이언트 쪽에서 막을 수 있습니다(힌트일 뿐 권한이 아닙니다 — 권한은 위 표대로 서버가 다시 판정합니다).
+
+| 구분 | annotations | 도구 |
+|------|-------------|------|
+| 읽기 | `readOnlyHint: true` | `whoami` · 모든 `list_*` · 모든 `get_*` |
+| 쓰기(더하기만) | `readOnlyHint: false`, `destructiveHint: false` | `add_gathering_attendance` · `create_competition` · `register_competition` · `log_hyrox_record` · `log_my_activity` · `log_my_activities` · `upload_dues_xlsx` · `issue_coupons` |
+| 쓰기(지우기·덮기·되돌리기 어려움) | `readOnlyHint: false`, `destructiveHint: true` | `send_push` · `send_kakao_notice` · `mark_gathering_noshow` · `cancel_gathering_attendance` · `create_gathering` · `update_gathering` · `create_sch_post` · `update_my_activity` · `delete_my_activity` · `confirm_dues_txns` · `cancel_dues_txn` · `reclassify_dues_txn` |
+
+`create_gathering`·`create_sch_post` 는 만들기지만 팀 전원에게 알림이 나가 되돌릴 수 없어 destructive 로 둡니다.
+상수는 `lib/mcp/tool-annotations.ts`(`READ_ONLY`·`WRITE_ADDITIVE`·`WRITE_DESTRUCTIVE`).
 
 ### 대회 도구 (#700)
 
@@ -228,7 +245,9 @@ AI에게 자연어로 물으면 아래 도구를 알아서 호출합니다. **"�
 | `send_push` (도구째) | 쓰기 — 되돌릴 수 없고 크루원에게 직접 나갑니다 |
 | `send_kakao_notice` (도구째) | 쓰기 — 되돌릴 수 없고 단톡방 크루 전원에게 보입니다 |
 | `mark_gathering_noshow`·`list_member_noshows` (도구째) | 참석을 빼는 쓰기와 회원별 노쇼 이력은 운영 판단용입니다(#759) |
+| `cancel_gathering_attendance`·`add_gathering_attendance` (도구째) | 남의 참석을 빼고 넣는 쓰기 — 앱에서도 관리자 화면에만 있습니다(#782) |
 | `list_gathering_attendance_history` (도구째) | 누가 언제 참석을 취소했는지는 노쇼 판단용 운영 정보입니다(#758) |
+| `list_gatherings` (도구째) | 모임마다 참석자 id 가 실려 누가 어느 모임에 나왔는지가 통째로 나갑니다(#776) |
 | `list_kakao_room_members` (도구째) | 단톡방 참여자 이름은 개인정보입니다(#749). 읽기 전용이라도 admin 에게만 |
 | `create_gathering` (도구째) | 쓰기 — 만드는 순간 팀 전원에게 새 모임 알림이 나갑니다 |
 | `create_competition` (도구째) | 쓰기 — 대회는 팀 공용 데이터라 마구 만들면 목록이 오염됩니다. 앱의 서버 액션보다 좁게 둡니다 |
@@ -320,6 +339,19 @@ AI에게 자연어로 물으면 아래 도구를 알아서 호출합니다. **"�
   취소 이력(`gthr_attd_hist.noshow_yn`)에 남고, `list_member_noshows` 가 회원별 횟수·내역을 돌려줍니다.
 - 알림은 기본으로 안 보냅니다. `notify: true` 일 때만 이 취소로 생긴 대기열 승급·빈 자리 알림이 나가며, 노쇼 당사자에겐 안 갑니다.
 - 앱 관리자 화면(모임 관리 → 참석자)의 「노쇼 처리」와 같은 코어(`lib/gathering/noshow.ts`)입니다.
+
+### 운영진 참석 정정(`cancel_gathering_attendance`·`add_gathering_attendance`) — 노쇼 아님
+
+- 기록과 현실이 다를 때(본인 요청으로 대신 빼기·현장에서 확인한 참석자 넣기) 쓰는 도구입니다(#782). 지난 모임 정정은
+  보통 취소 1 + 추가 1 입니다. **노쇼로 남겨야 하면 `mark_gathering_noshow`** 를 쓰세요 — 이 취소는 노쇼 횟수에 안 잡힙니다.
+- **`dry_run` 기본값이 `true`** 입니다(다른 쓰기 도구와 다름). 그대로 불러 대상·모임을 확인한 뒤 `dry_run: false` 로 실제 처리합니다.
+- 취소는 관리자 화면의 참석 취소와 같은 코어(`lib/gathering/admin-attendance.ts`)라 취소 이력(`gthr_attd_hist`)에 actor=admin ·
+  처리자 · 사유가 남고(`list_gathering_attendance_history` 의 `by=admin`), 승인제 모임은 신청 행까지 정리되며, 정원이 찬 모임이면
+  본인 취소처럼 대기자가 올라갑니다. 참석 행이 지워지므로 출석·PB클래스 집계에서 빠집니다.
+- 추가는 관리자 화면의 참석 추가와 같은 RPC(`admin_add_gthr_attendance`) — 정원·참여조건을 보지 않습니다(정원 초과면 `warnings`).
+  참석 이력 테이블은 취소만 쌓으므로 **추가의 처리자·사유는 감사 기록(`mcp_audit_log`)** 에 남습니다.
+- 알림은 기본으로 안 보냅니다. 취소에서 `notify_member: true` 면 당사자에게 「운영진이 참석을 취소했어요」(사유 포함, 모임 변경 알림 갈래),
+  `notify: true` 면 대기열 승급·빈 자리 알림이 나갑니다.
 
 ### 일정 소식 등록(`create_sch_post`) — `create_gathering` 과 같은 약속
 
@@ -433,7 +465,10 @@ AI에게 자연어로 물으면 아래 도구를 알아서 호출합니다. **"�
    권한은 앱과 같게 두고(§4 권한 경계), admin 판정은 핸들러가 아니라 쿼리·발송 함수 안에 둡니다.
 4. **앱 쓰기 경로가 하는 부수효과(캐시 무효화·알림 등)를 MCP 경로에서도 맞춥니다.** 액션의
    `revalidateTag`·`revalidatePath` 등은 각 경로가 따로 맡습니다.
-5. **테스트**를 `app/api/mcp/__tests__/`에 추가합니다.
-6. **이 문서 §4 도구 표**에 한 줄 더하고, 쓰기 도구라면 약속(§4 아래 절)과 §6 트러블슈팅도 갱신합니다.
+5. **annotations 를 단다**(#777) — 등록 설정에 `annotations: READ_ONLY | WRITE_ADDITIVE | WRITE_DESTRUCTIVE`
+   (`lib/mcp/tool-annotations.ts`, 구분은 §4 읽기/쓰기 표시). 빠뜨리거나 이름 접두사(`list_`·`get_` = 읽기,
+   `send_`·`create_`·… = 쓰기)와 어긋나면 `__tests__/tool-annotations.test.ts` 가 실패합니다. 새 접두사면 그 테스트에 넣습니다.
+6. **테스트**를 `app/api/mcp/__tests__/`에 추가합니다.
+7. **이 문서 §4 도구 표**에 한 줄 더하고(쓰기면 §4 읽기/쓰기 표시 표에도), 쓰기 도구라면 약속(§4 아래 절)과 §6 트러블슈팅도 갱신합니다.
 
 문의: 운영/개발 담당(테크리드).

@@ -11,6 +11,7 @@ import { HOME_CALENDAR_CACHE_TAG } from "@/lib/home-calendar-cache-tag";
 import { KAKAO_MESSAGE_MAX_LENGTH, KAKAO_REQUEST_ID_MAX_LENGTH } from "@/lib/kakao/notify";
 
 import { resolveOperator, type OperatorContext } from "@/lib/mcp/auth";
+import { READ_ONLY, WRITE_ADDITIVE, WRITE_DESTRUCTIVE } from "@/lib/mcp/tool-annotations";
 import { HYROX_RECORD_DIVISIONS } from "@/lib/hyrox";
 import {
   REGISTER_ROLES,
@@ -22,7 +23,9 @@ import { createGatheringViaMcp } from "@/lib/mcp/create-gathering";
 import { updateGatheringViaMcp } from "@/lib/mcp/update-gathering";
 import { listKakaoRoomMembers } from "@/lib/mcp/list-kakao-room-members";
 import { listGatheringAttendanceHistory } from "@/lib/mcp/gathering-attendance-history";
+import { LIST_GATHERINGS_MAX_DAYS, listGatherings } from "@/lib/mcp/list-gatherings";
 import { listMemberNoshowsViaMcp, markGatheringNoshowViaMcp } from "@/lib/mcp/gathering-noshow";
+import { addGatheringAttendanceViaMcp, cancelGatheringAttendanceViaMcp } from "@/lib/mcp/gathering-attendance";
 import {
   BALANCES_DEFAULT_LIMIT,
   INBOX_DEFAULT_LIMIT,
@@ -187,7 +190,7 @@ async function runDuesTool<T>(
  *
  * 권한: 도구 대부분은 인증된 팀 멤버면 호출할 수 있고, **앱이 관리자에게만 보여주는 것**만
  *   admin 으로 좁힌다(#496) — `send_push`·`send_kakao_notice`·`list_members_attendance`·
- *   `list_kakao_room_members`·`list_gathering_attendance_history`·`mark_gathering_noshow`·`list_member_noshows`·`create_gathering` 은 도구째, `get_member_profile` 의 생년월일·성별(+ `list_recent_members` 포함 시작 정보)과 `list_gathering_non_attendees` 의 참석
+ *   `list_kakao_room_members`·`list_gatherings`·`list_gathering_attendance_history`·`mark_gathering_noshow`·`list_member_noshows`·`cancel_gathering_attendance`·`add_gathering_attendance`·`create_gathering` 은 도구째, `get_member_profile` 의 생년월일·성별(+ `list_recent_members` 포함 시작 정보)과 `list_gathering_non_attendees` 의 참석
  *   통계는 필드 단위로. 판정은 전부 `ctx.is_admin` 이며, 게이트는 도구 핸들러가 아니라
  *   **쿼리·발송 함수 안**에 있다(호출부가 늘어도 새지 않게).
  *
@@ -224,6 +227,7 @@ const handler = createMcpHandler(
       "whoami",
       {
         title: "내 신원 확인",
+        annotations: READ_ONLY,
         description:
           "인증된 운영자의 팀 스코프 신원(mem_id, team_id, is_admin, 이름)을 반환하는 health 도구입니다.",
         inputSchema: {},
@@ -255,6 +259,7 @@ const handler = createMcpHandler(
       "list_today_gatherings",
       {
         title: "오늘의 모임",
+        annotations: READ_ONLY,
         description:
           "오늘(또는 지정한 날짜, KST 기준) 우리 팀 모임 목록과 각 모임의 설명(본문)·참석자 수를 반환합니다. 날짜는 YYYY-MM-DD.",
         inputSchema: {
@@ -274,6 +279,7 @@ const handler = createMcpHandler(
       "list_my_gatherings",
       {
         title: "내가 참석 신청한 모임",
+        annotations: READ_ONLY,
         description:
           "내가 참석 신청한 우리 팀 모임 목록을 시작 시각 오름차순으로 반환합니다(KST 기준 기간, 기본 오늘 ~ +30일). 삭제·취소된 모임과 참석을 취소한 모임은 빠집니다. 대상은 항상 본인뿐입니다. 날짜는 YYYY-MM-DD.",
         inputSchema: {
@@ -297,9 +303,31 @@ const handler = createMcpHandler(
     );
 
     server.registerTool(
+      "list_gatherings",
+      {
+        title: "기간 팀 모임 목록(참석자 id 포함)",
+        annotations: READ_ONLY,
+        description:
+          `기간(KST, from·to 양끝 포함, 최대 ${LIST_GATHERINGS_MAX_DAYS}일) 안에 시작하는 우리 팀 모임 전부를 시작 시각 오름차순으로 돌려줍니다. ` +
+          "운영진(admin) 전용 읽기 도구입니다(참석자 명단이 들어가므로). 삭제·취소된 모임도 del_yn=true 로 실려 '사라진 모임'을 알 수 있습니다. " +
+          "각 모임에 gthr_id·이름·종류·종목·시작/종료(UTC ISO)·장소·정원·작성자(crt_by)·upd_at·참석자 수가 있고, " +
+          "include_attendees(기본 true)면 attendees=[{mem_id, crt_at(신청 시각)}] — 이름·연락처는 없습니다(get_member_profile 로). 본문(desc_txt)은 list_today_gatherings 로 보세요. " +
+          "updated_since(ISO 시각)를 주면 그 뒤에 만들어지거나 수정·삭제됐거나 참석 신청·취소가 있었던 모임만 남깁니다(매일 동기화용).",
+        inputSchema: {
+          from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD 형식이어야 합니다."),
+          to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD 형식이어야 합니다."),
+          include_attendees: z.boolean().optional().describe("참석자 id 목록을 실을지(기본 true)"),
+          updated_since: z.string().optional().describe("이 시각(ISO, 예: 2026-12-01T00:00:00+09:00) 이후 바뀐 모임만"),
+        },
+      },
+      async (args, extra) => runTool(extra, (ctx, supabase) => listGatherings(supabase, ctx, args)),
+    );
+
+    server.registerTool(
       "list_recent_members",
       {
         title: "최근 가입 멤버",
+        annotations: READ_ONLY,
         description:
           "우리 팀에 최근 가입한 멤버 목록을 가입일 최신순으로 반환합니다. 가까운 역·평균 러닝 거리·평균 페이스·가입 목적(가입 온보딩 러닝 프로필) 포함. 시작 정보(경력·주간 거리·자기신고 기록)는 운영진(admin)에게만 포함됩니다. limit 기본 10.",
         inputSchema: {
@@ -316,6 +344,7 @@ const handler = createMcpHandler(
       "list_members_attendance",
       {
         title: "멤버 참석 현황",
+        annotations: READ_ONLY,
         description:
           "우리 팀 활성 멤버별 과거 모임 참석 횟수와 마지막 참석시각을 '오래/전혀 안 나온 순'으로 반환합니다. 운영진(admin) 전용입니다. 호출 대상 판단은 사용자가 합니다.",
         inputSchema: {
@@ -332,6 +361,7 @@ const handler = createMcpHandler(
       "get_member_profile",
       {
         title: "멤버 프로필",
+        annotations: READ_ONLY,
         description:
           "우리 팀 멤버 프로필(이름·가입일·역할·상태·소개·아바타, 가까운 역·평균 러닝 거리·평균 페이스·가입 목적)을 조회합니다. member_id(uuid) 또는 name 중 하나로 조회. 생년월일·성별·시작 정보(경력·주간 거리·자기신고 기록)는 운영진(admin)에게만 포함됩니다. 연락처·계좌 정보는 반환하지 않습니다.",
         inputSchema: {
@@ -352,6 +382,7 @@ const handler = createMcpHandler(
       "list_gathering_non_attendees",
       {
         title: "모임 미참석자",
+        annotations: READ_ONLY,
         description:
           "특정 모임에 참석하지 않은 우리 팀 활성 멤버 목록을 반환합니다. gathering_id(uuid) 필요. 각자의 누적 참석 횟수·마지막 참석시각은 운영진(admin)에게만 포함됩니다.",
         inputSchema: {
@@ -373,6 +404,7 @@ const handler = createMcpHandler(
       "list_push_status",
       {
         title: "푸시 구독 현황",
+        annotations: READ_ONLY,
         description:
           "우리 팀 활성 멤버별 웹푸시 구독 여부를 반환합니다. 미구독 멤버가 먼저 정렬됩니다.",
         inputSchema: {},
@@ -388,6 +420,7 @@ const handler = createMcpHandler(
       "send_push",
       {
         title: "멤버에게 알림 발송",
+        annotations: WRITE_DESTRUCTIVE,
         description:
           "지정한 우리 팀 멤버들에게 인앱 알림과 웹푸시를 발송합니다. 운영진(admin) 전용이며, 교차 팀 발송은 불가합니다. member_ids 는 우리 팀 활성 멤버의 uuid 목록입니다.",
         inputSchema: {
@@ -413,6 +446,7 @@ const handler = createMcpHandler(
       "send_kakao_notice",
       {
         title: "단톡방 공지",
+        annotations: WRITE_DESTRUCTIVE,
         description:
           "크루 카카오톡 단톡방에 노티봇으로 공지를 보냅니다. 운영진(admin) 전용입니다. " +
           "방은 고를 수 없고 서버 설정의 크루 단톡방으로만 갑니다. 보내면 되돌릴 수 없고 크루 전원에게 보이니, " +
@@ -454,6 +488,7 @@ const handler = createMcpHandler(
       "list_kakao_room_members",
       {
         title: "단톡방 참여자 대조",
+        annotations: READ_ONLY,
         description:
           "크루 카카오톡 단톡방 참여자와 사이트 활성 회원을 **이름으로** 맞춰 in_room(둘 다 있음) / not_in_room(사이트엔 있는데 단톡에 없음) / " +
           "ambiguous(동명이인 — 단정 못 함) / room_only(단톡에만 있음)로 나눠 돌려줍니다. 읽기 전용, 운영진(admin) 전용입니다(참여자 이름은 개인정보). " +
@@ -470,6 +505,7 @@ const handler = createMcpHandler(
       "list_gathering_attendance_history",
       {
         title: "모임 참석 신청·취소 이력",
+        annotations: READ_ONLY,
         description:
           "모임 하나의 **현재 참석자(신청 시각)** 와 **취소 이력(누가·언제 취소·사유)** 을 돌려줍니다 — 노쇼 판단용입니다. " +
           "각 취소에 timing(before_start 시작 전 / after_start 시작 뒤)과 minutes_from_start(시작 기준 분, 시작 뒤면 +)가 붙으니 " +
@@ -488,6 +524,7 @@ const handler = createMcpHandler(
       "mark_gathering_noshow",
       {
         title: "모임 노쇼 처리(참석 빼기 + 사유)",
+        annotations: WRITE_DESTRUCTIVE,
         description:
           "모임에 참석을 눌러 놓고 오지 않은 회원(노쇼)을 **참석에서 빼고 사유를 남깁니다**. 운영진(admin) 전용입니다. " +
           "gathering_id(uuid)와 회원(member_id 또는 member_name — 이 모임 **현재 참석자** 이름 완전일치, 동명이인이면 처리하지 않고 candidates 만 돌려줌), " +
@@ -521,6 +558,7 @@ const handler = createMcpHandler(
       "list_member_noshows",
       {
         title: "회원별 노쇼 횟수·내역",
+        annotations: READ_ONLY,
         description:
           "노쇼 처리된 기록을 회원별로 모아 횟수 많은 순으로 돌려줍니다(나중 정예·패널티 판단용). " +
           "각 내역에 모임 이름·시작 시각·처리 시각·사유·처리한 운영진이 있습니다. member_id 를 주면 그 회원만. 읽기 전용, 운영진(admin) 전용입니다.",
@@ -532,9 +570,75 @@ const handler = createMcpHandler(
     );
 
     server.registerTool(
+      "cancel_gathering_attendance",
+      {
+        title: "모임 참석 취소(운영진, 노쇼 아님)",
+        annotations: WRITE_DESTRUCTIVE,
+        description:
+          "회원의 모임 참석을 운영진이 **노쇼 없이** 취소합니다(본인 요청 대리 취소·출석 정정). 운영진(admin) 전용입니다. " +
+          "gathering_id(uuid)·member_id(uuid)·reason(**필수**, 예: '본인 요청 취소', 500자 이내)을 주세요. " +
+          "취소 이력에 처리자(운영진)·사유가 남아 본인 취소와 구분되고(list_gathering_attendance_history 에서 by=admin), 노쇼 횟수에는 잡히지 않습니다. " +
+          "참석 행이 지워지므로 출석·PB클래스 집계에서 빠지고, 정원이 찬 모임이면 본인 취소처럼 대기자가 올라갑니다. " +
+          "**dry_run 기본값은 true** 입니다 — 먼저 그대로 불러 대상·모임을 사용자에게 확인받은 뒤 dry_run=false 로 실제 처리하세요. " +
+          "이미 참석자가 아니면 오류 대신 status=not_attending 으로 답합니다. " +
+          "알림은 기본으로 보내지 않습니다 — notify_member=true 면 당사자에게 취소 알림(사유 포함), notify=true 면 대기열 승급·빈 자리 알림이 나갑니다. " +
+          "노쇼로 남겨야 하면 mark_gathering_noshow 를 쓰세요.",
+        inputSchema: {
+          gathering_id: z.string().uuid("gathering_id 는 uuid 여야 합니다."),
+          member_id: z.string().uuid("member_id 는 uuid 여야 합니다."),
+          reason: z.string().min(1, "사유를 입력하세요.").max(500).describe("취소 사유(필수). 예: '본인 요청 취소'"),
+          notify_member: z.boolean().optional().describe("true 면 당사자에게 취소 알림. 기본 false."),
+          notify: z.boolean().optional().describe("true 면 대기열 승급·빈 자리 알림. 기본 false."),
+          dry_run: z.boolean().optional().describe("기본 true(미리보기). 실제로 취소하려면 false."),
+        },
+      },
+      async (args, extra) =>
+        runTool(extra, async (ctx, supabase) => {
+          const result = await cancelGatheringAttendanceViaMcp(supabase, ctx, args);
+          if (result.status === "canceled") {
+            // 앱 관리자 참석 취소와 같은 무효화 — 홈 캘린더 칩·모임 상세의 참석자 수
+            revalidateTag(teamCacheTag(HOME_CALENDAR_CACHE_TAG, ctx.team_id), "max");
+            revalidatePath(`/gatherings/${args.gathering_id}`);
+          }
+          return result;
+        }),
+    );
+
+    server.registerTool(
+      "add_gathering_attendance",
+      {
+        title: "모임 참석 추가(운영진)",
+        annotations: WRITE_ADDITIVE,
+        description:
+          "회원을 모임 참석자로 운영진이 넣습니다(현장 참석 확인·출석 정정). 운영진(admin) 전용입니다. " +
+          "관리자 화면의 참석 추가와 같아 정원·참여조건을 보지 않고, 승인제 모임이면 승인 처리까지 함께 됩니다. 대상은 우리 팀 활동 회원만입니다. " +
+          "gathering_id(uuid)·member_id(uuid)와 reason(선택, 예: '현장 참석 확인')을 주세요 — 처리자·사유는 감사 기록에 남습니다. " +
+          "참석이 되면 포인트 적립 등 참석과 똑같이 따라옵니다. " +
+          "**dry_run 기본값은 true** 입니다 — 먼저 그대로 불러 대상·모임(정원 초과면 warnings)을 확인받은 뒤 dry_run=false 로 실제 추가하세요. " +
+          "이미 참석자면 오류 대신 status=already_attending 으로 답합니다. 알림은 보내지 않습니다.",
+        inputSchema: {
+          gathering_id: z.string().uuid("gathering_id 는 uuid 여야 합니다."),
+          member_id: z.string().uuid("member_id 는 uuid 여야 합니다."),
+          reason: z.string().max(500).optional().describe("추가 사유(선택). 예: '현장 참석 확인'"),
+          dry_run: z.boolean().optional().describe("기본 true(미리보기). 실제로 추가하려면 false."),
+        },
+      },
+      async (args, extra) =>
+        runTool(extra, async (ctx, supabase) => {
+          const result = await addGatheringAttendanceViaMcp(supabase, ctx, args);
+          if (result.status === "added") {
+            revalidateTag(teamCacheTag(HOME_CALENDAR_CACHE_TAG, ctx.team_id), "max");
+            revalidatePath(`/gatherings/${args.gathering_id}`);
+          }
+          return result;
+        }),
+    );
+
+    server.registerTool(
       "create_gathering",
       {
         title: "모임 개설",
+        annotations: WRITE_DESTRUCTIVE,
         description:
           "우리 팀에 새 모임(벙)을 만듭니다. 운영진(admin) 전용입니다. " +
           "일시는 **한국시간(KST) 기준 'YYYY-MM-DD HH:mm'** 으로 주세요(시간대 표기 없이 — 'Z'나 '+09:00'을 붙이면 거부됩니다). " +
@@ -572,6 +676,7 @@ const handler = createMcpHandler(
       "update_gathering",
       {
         title: "모임 수정",
+        annotations: WRITE_DESTRUCTIVE,
         description:
           "기존 모임의 이름·일시·장소·정원·본문을 고칩니다. 모임 작성자 또는 운영진(admin)만 실행할 수 있고 우리 팀 모임만 고칠 수 있습니다(지난 모임은 운영진만). " +
           "gathering_id(uuid, list_today_gatherings 로 확인)와 **바꿀 필드만** 주세요 — 안 준 필드는 그대로입니다. " +
@@ -610,6 +715,7 @@ const handler = createMcpHandler(
       "create_sch_post",
       {
         title: "일정 소식 등록",
+        annotations: WRITE_DESTRUCTIVE,
         description:
           "우리 팀 일정 탭에 소식(대회 접수 정보·판매·세션·일반)을 올립니다. 앱과 같이 활성 멤버면 누구나 쓸 수 있습니다. " +
           "일시는 **한국시간(KST) 기준 'YYYY-MM-DD HH:mm'** 으로 주세요(시간대 표기 없이 — 'Z'나 '+09:00'을 붙이면 거부됩니다). " +
@@ -648,6 +754,7 @@ const handler = createMcpHandler(
       "list_competitions",
       {
         title: "대회 찾기",
+        annotations: READ_ONLY,
         description:
           "대회를 이름 일부·시작일 기간·종목(sport)으로 찾습니다(시작일 최신순 최대 50건). " +
           "comp_id·종목(event_types)·내 신청 상태(my_registration)가 실립니다 — create_competition 전에 같은 대회가 이미 있는지, " +
@@ -666,6 +773,7 @@ const handler = createMcpHandler(
       "create_competition",
       {
         title: "대회 추가",
+        annotations: WRITE_ADDITIVE,
         description:
           "대회를 새로 등록합니다(관리자 대회 등록 폼과 같은 필드·검증). 운영진(admin) 전용입니다. " +
           "같은 이름·시작일 대회가 이미 있으면 만들지 않고 기존 것을 돌려줍니다(status=exists). " +
@@ -697,6 +805,7 @@ const handler = createMcpHandler(
       "register_competition",
       {
         title: "대회 참가 신청",
+        annotations: WRITE_ADDITIVE,
         description:
           "대회 참가 신청을 합니다 — 기본은 **내** 신청이고, 운영진(admin)만 member_id 또는 member_name 으로 다른 회원을 대신 신청할 수 있습니다" +
           "(이름이 여럿에 맞으면 등록하지 않고 candidates 만 돌려줍니다 — member_id 로 다시 부르세요. 대상은 우리 팀 활동 회원, 알림은 가지 않습니다). role 은 participant(참가, 기본)·cheering(응원)·volunteer(봉사). " +
@@ -731,6 +840,7 @@ const handler = createMcpHandler(
       "list_hyrox_rankings",
       {
         title: "하이록스 랭킹",
+        annotations: READ_ONLY,
         description:
           "전당(랭킹 탭) 하이록스 순위를 돌려줍니다 — 부문(OPEN 오픈·DOUBLES 더블스)마다 사람당 가장 빠른 대회 기록 하나. " +
           "오픈은 남자(men)/여자(women)로 나뉘고 더블스는 한 줄(entries)입니다. 릴레이는 순위가 없고, 프로 부문은 받지 않습니다(싱글은 전부 오픈). " +
@@ -747,6 +857,7 @@ const handler = createMcpHandler(
       "list_hyrox_competitions",
       {
         title: "하이록스 대회 목록",
+        annotations: READ_ONLY,
         description:
           "하이록스 대회를 최근 시작일부터 돌려줍니다(최대 50건) — log_hyrox_record 에 넣을 comp_id 를 고르는 용도입니다. " +
           "찾는 대회가 없으면 앱(일정·대회)에서 대회를 먼저 등록해야 합니다(MCP 로는 대회를 만들지 않습니다).",
@@ -763,6 +874,7 @@ const handler = createMcpHandler(
       "log_hyrox_record",
       {
         title: "하이록스 기록 등록",
+        annotations: WRITE_ADDITIVE,
         description:
           "하이록스 대회 기록 1건을 등록합니다. 기본은 **내 기록**이고, member_id 로 다른 회원의 기록을 넣는 건 운영진(admin)만 됩니다. " +
           "comp_id 는 list_hyrox_competitions 로 확인하세요. total_time 은 'H:MM:SS'(예: 1:12:34), " +
@@ -810,6 +922,7 @@ const handler = createMcpHandler(
       "list_my_activities",
       {
         title: "내 마일리지런 기록",
+        annotations: READ_ONLY,
         description:
           "내 마일리지런 활동 로그를 반환합니다(날짜·종목·거리·고도·적용 배율·최종 마일리지·후기). " +
           "date 로 하루, from·to 로 구간을 지정하고, 아무것도 안 주면 이번 달입니다. 남의 기록은 볼 수 없습니다.",
@@ -827,6 +940,7 @@ const handler = createMcpHandler(
       "get_my_mileage",
       {
         title: "내 마일리지 현황",
+        annotations: READ_ONLY,
         description:
           "내 그 달 목표·달성 마일리지·달성 여부·남은 양을 반환합니다. month 는 YYYY-MM, 미지정이면 당월(KST).",
         inputSchema: {
@@ -841,6 +955,7 @@ const handler = createMcpHandler(
       "list_mileage_multipliers",
       {
         title: "마일리지 배율 목록",
+        annotations: READ_ONLY,
         description:
           "내가 참가 중인 마일리지런의 배율 이벤트 목록을 반환합니다. " +
           "활동 기록을 넣기 전에 이걸로 고를 수 있는 배율 이름을 확인하고, 실제로 해당되는 것만 log_my_activity 의 multipliers 에 적으세요. " +
@@ -857,6 +972,7 @@ const handler = createMcpHandler(
       "log_my_activity",
       {
         title: "내 활동 기록 등록",
+        annotations: WRITE_ADDITIVE,
         description:
           "내 마일리지런 활동을 1건 등록합니다. 마일리지는 서버가 계산합니다. " +
           "배율은 조건(모임 참석·벙주 여부·인원수 등)을 서버가 알 수 없어 자동으로 붙지 않습니다 — 해당되는 것만 multipliers 에 이름으로 적어 주세요(앱 폼의 체크박스와 같습니다). " +
@@ -882,6 +998,7 @@ const handler = createMcpHandler(
       "log_my_activities",
       {
         title: "내 활동 기록 몰아서 등록",
+        annotations: WRITE_ADDITIVE,
         description:
           `내 마일리지런 활동을 한 번에 여러 건 등록합니다(최대 ${MAX_BATCH_ACTIVITIES}건). ` +
           "한 건이라도 검증에 걸리면 아무것도 저장하지 않습니다. 배율은 기록마다 따로 고릅니다(안 적으면 미적용). " +
@@ -914,6 +1031,7 @@ const handler = createMcpHandler(
       "update_my_activity",
       {
         title: "내 활동 기록 수정",
+        annotations: WRITE_DESTRUCTIVE,
         description:
           "내 마일리지런 기록 1건을 고칩니다(오타 정정). act_id 는 list_my_activities 로 얻습니다. " +
           "본인 기록만 수정할 수 있습니다. 마일리지는 수정된 날짜 기준으로 다시 계산됩니다. " +
@@ -943,6 +1061,7 @@ const handler = createMcpHandler(
       "delete_my_activity",
       {
         title: "내 활동 기록 삭제",
+        annotations: WRITE_DESTRUCTIVE,
         description:
           "내 마일리지런 기록 1건을 지웁니다. 본인 기록만 지울 수 있고, 사진이 붙은 기록은 앱에서 지워야 합니다(사진 파일까지 정리해야 하므로).",
         inputSchema: {
@@ -963,6 +1082,7 @@ const handler = createMcpHandler(
       "upload_dues_xlsx",
       {
         title: "회비 거래내역 업로드",
+        annotations: WRITE_ADDITIVE,
         description:
           "카카오뱅크 거래내역을 **미확정 거래로 적재**합니다(확정은 하지 않습니다). 운영진(admin) 전용. " +
           "입력은 xlsx_base64(복호화된 엑셀 파일 base64)와 rows(거래 행 JSON) 중 **정확히 하나**입니다. " +
@@ -1006,6 +1126,7 @@ const handler = createMcpHandler(
       "list_dues_inbox",
       {
         title: "회비 처리 대기 목록",
+        annotations: READ_ONLY,
         description:
           "미확정(처리 대기) 회비 거래 목록입니다. 운영진(admin) 전용. 앱 「회비 > 처리」와 같은 3버킷으로 나눕니다: " +
           "autoDone(이름이 한 회원에게 정확히 맞는 회비 입금) · needsReview(미매칭·동명이인·프로젝트 후보 — 사람이 분류를 정해야 함) · excluded(출금·기타). " +
@@ -1025,6 +1146,7 @@ const handler = createMcpHandler(
       "confirm_dues_txns",
       {
         title: "회비 거래 확정",
+        annotations: WRITE_DESTRUCTIVE,
         description:
           "처리 대기 거래를 확정합니다. 운영진(admin) 전용. 회비(due)+회원이면 납부원장이 만들어지고 그 회원 잔액이 다시 계산됩니다. " +
           "**확인필요 건은 items 에 txn_id 와 fee_item_cd 를 명시해야만 확정됩니다.** auto=true 는 자동 후보(list_dues_inbox 의 auto_eligible)만 더합니다. " +
@@ -1058,6 +1180,7 @@ const handler = createMcpHandler(
       "cancel_dues_txn",
       {
         title: "회비 거래 확정 취소",
+        annotations: WRITE_DESTRUCTIVE,
         description:
           "확정된 거래 1건을 처리 대기로 되돌립니다(납부원장 취소 + 그 회원 잔액 재계산). 운영진(admin) 전용. " +
           "원장 전환 이전 개시잔액에 포함된 거래는 취소할 수 없습니다(거부 사유가 응답에 담깁니다). 먼저 dry_run=true 로 가능 여부를 확인하세요.",
@@ -1074,6 +1197,7 @@ const handler = createMcpHandler(
       "reclassify_dues_txn",
       {
         title: "회비 거래 재분류",
+        annotations: WRITE_DESTRUCTIVE,
         description:
           "이미 확정된 거래의 분류·회원·프로젝트를 바꿉니다(확정 취소 → 새 값으로 재확정, 영향받은 회원 잔액 재계산). 운영진(admin) 전용. " +
           "취소 가능 여부와 새 값을 먼저 둘 다 검증하고, 재확정이 실패하면 원래 값으로 되돌려 둡니다. 같은 값으로는 바꿀 수 없습니다. " +
@@ -1104,6 +1228,7 @@ const handler = createMcpHandler(
       "get_dues_balances",
       {
         title: "회원 회비 예치·미납 현황",
+        annotations: READ_ONLY,
         description:
           "활성 회원의 회비 잔액 현황입니다. 운영진(admin) 전용. balance 음수=미납, 양수=예치이고 months 는 월회비 단위 환산(내림)입니다. " +
           "미납이 큰 순으로 정렬되며 summary 에 인원·합계가 담깁니다. 잔액은 앱 회비 원장(스냅샷)과 같은 값입니다 — 통장 잔액과의 대조는 별도입니다.",
@@ -1122,6 +1247,7 @@ const handler = createMcpHandler(
       "issue_coupons",
       {
         title: "쿠폰 발급",
+        annotations: WRITE_ADDITIVE,
         description:
           "송년회 등에서 나눠 준 실물 쿠폰을 회원별로 웹에 기록합니다. 운영진(admin) 전용. 기록 장부일 뿐이라 금액 자동 차감·지원금 연동은 없습니다(사용 처리 + 메모만). " +
           "종류: SINGLET 싱글렛 할인권 · COMP_SUPPORT 대회 참가지원 · PRJ_FEE 프로젝트 참가비 할인 · ETC 기타. " +
@@ -1165,6 +1291,7 @@ const handler = createMcpHandler(
       "list_coupons",
       {
         title: "쿠폰 목록",
+        annotations: READ_ONLY,
         description:
           "쿠폰 기록을 봅니다. 운영진(admin)은 팀 전체(mem_id 로 한 회원만 좁힐 수 있음), 일반 회원은 **내 쿠폰만**(mem_id 를 줘도 무시)입니다. " +
           "status: active 사용 가능 · used 사용함 · expired 기간 만료(유효기간은 그 날까지 유효, KST 기준). 취소된 쿠폰은 나오지 않습니다. " +
@@ -1182,6 +1309,7 @@ const handler = createMcpHandler(
       "list_member_workouts",
       {
         title: "회원 운동 요약 조회",
+        annotations: READ_ONLY,
         description:
           "회원이 intervals.icu 를 연결해 두었다면 그 회원의 최근 운동 **요약**(날짜·종목·거리·시간·페이스)을 봅니다. " +
           "운영진(admin) 전용입니다. 심박·경로 같은 상세는 저장하지 않아 볼 수 없고, API 키도 나가지 않습니다. " +
