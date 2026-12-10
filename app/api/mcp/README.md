@@ -29,7 +29,7 @@
 4. 안 쓰는 토큰은 같은 화면에서 **폐기**할 수 있습니다. 폐기 즉시 접속이 차단됩니다.
 
 - 토큰은 **본인 것만** 보이고 폐기할 수 있습니다.
-- 조회는 대체로 팀 멤버면 누구나. **알림 발송(`send_push`)·단톡방 공지(`send_kakao_notice`)·단톡방 참여자 대조(`list_kakao_room_members`)·모임 참석 신청·취소 이력(`list_gathering_attendance_history`)·노쇼 처리·이력(`mark_gathering_noshow`·`list_member_noshows`)·멤버 참석 현황(`list_members_attendance`)은 owner/admin 역할만** 됩니다(§4 권한 경계).
+- 조회는 대체로 팀 멤버면 누구나. **알림 발송(`send_push`)·단톡방 공지(`send_kakao_notice`)·단톡방 참여자 대조(`list_kakao_room_members`)·모임 참석 신청·취소 이력(`list_gathering_attendance_history`)·노쇼 처리·이력(`mark_gathering_noshow`·`list_member_noshows`)·운영진 참석 취소·추가(`cancel_gathering_attendance`·`add_gathering_attendance`)·멤버 참석 현황(`list_members_attendance`)은 owner/admin 역할만** 됩니다(§4 권한 경계).
 
 ---
 
@@ -83,6 +83,8 @@ AI에게 자연어로 물으면 아래 도구를 알아서 호출합니다. **"�
 | `list_gathering_attendance_history` | `gathering_id` | 모임 하나의 **현재 참석자(신청 시각)** 와 **취소 이력**(누가·취소 시각·주체·사유)을 돌려줍니다. 각 취소에 `timing`(`before_start` 시작 전 / `after_start` 시작 뒤)과 `minutes_from_start`가 붙어 **노쇼 후보**(시작 뒤 취소)를 바로 가릴 수 있습니다(#758). 읽기 전용 | **admin** |
 | `mark_gathering_noshow` | `gathering_id`, `member_id`/`member_name`, `reason`(필수), `dry_run`, `notify` | 노쇼 회원을 **참석에서 빼고 사유를 남깁니다**(#759). 참석 행이 지워져 출석·PB클래스 집계에서 빠지고, 처리자·시각·사유가 취소 이력에 남습니다. **먼저 `dry_run=true`** 로 대상·처리 후 노쇼 횟수를 확인하세요. 알림은 기본 없음(`notify=true` 일 때만 대기열 승급·빈 자리 알림, 당사자에겐 안 감). 시작 전 모임이면 `warnings` | **admin** |
 | `list_member_noshows` | `member_id`(선택) | 회원별 노쇼 횟수·내역(모임·처리 시각·사유·처리자), 횟수 많은 순. 읽기 전용 | **admin** |
+| `cancel_gathering_attendance` | `gathering_id`, `member_id`, `reason`(필수), `notify_member?`, `notify?`, `dry_run?`(**기본 true**) | 회원 참석을 운영진이 **노쇼 없이** 취소(#782) — 취소 이력에 처리자·사유(by=admin), 노쇼 횟수엔 안 잡힘. 참석 아니면 `status: not_attending`. 알림은 켤 때만(당사자 `notify_member`, 대기열 `notify`) | **admin** |
+| `add_gathering_attendance` | `gathering_id`, `member_id`, `reason?`, `dry_run?`(**기본 true**) | 회원을 운영진이 참석으로 추가(#782) — 관리자 화면과 같은 RPC(정원·조건 무시, 승인제면 승인까지). 활동 회원만, 이미 참석이면 `status: already_attending`, 처리자·사유는 감사 기록. 알림 없음 | **admin** |
 | `create_gathering` | `gthr_nm`, `gthr_type_enm`, `sprt_cd`, `stt_at`, `end_at?`, `loc_txt?`, `desc_txt?`, `max_prt_cnt?`, `dry_run?` | 새 모임(벙) 개설 — 작성자 자동 참석 + 팀 전원 알림 | **admin** |
 | `update_gathering` | `gathering_id`(uuid) + 바꿀 필드만(`gthr_nm`, `stt_at`, `end_at`, `loc_txt`, `max_prt_cnt`, `desc_txt`), `dry_run?`, `notify?` | 모임 수정 — 바뀐 필드 목록·전/후 반환. 알림은 `notify: true` 일 때만 | **모임 작성자 또는 admin** |
 | `create_sch_post` | `sch_nm`, `post_type`(`race_entry`·`sale`·`session`·`general`), `evt_stt_at`, `evt_end_at?`, `url?`, `cont_txt?`, `dry_run?` | 일정 탭에 소식(대회 접수 정보·판매·세션·일반) 등록 — 팀 전원 새 정보 알림 | 멤버 (앱과 같음) |
@@ -228,6 +230,7 @@ AI에게 자연어로 물으면 아래 도구를 알아서 호출합니다. **"�
 | `send_push` (도구째) | 쓰기 — 되돌릴 수 없고 크루원에게 직접 나갑니다 |
 | `send_kakao_notice` (도구째) | 쓰기 — 되돌릴 수 없고 단톡방 크루 전원에게 보입니다 |
 | `mark_gathering_noshow`·`list_member_noshows` (도구째) | 참석을 빼는 쓰기와 회원별 노쇼 이력은 운영 판단용입니다(#759) |
+| `cancel_gathering_attendance`·`add_gathering_attendance` (도구째) | 남의 참석을 빼고 넣는 쓰기 — 앱에서도 관리자 화면에만 있습니다(#782) |
 | `list_gathering_attendance_history` (도구째) | 누가 언제 참석을 취소했는지는 노쇼 판단용 운영 정보입니다(#758) |
 | `list_kakao_room_members` (도구째) | 단톡방 참여자 이름은 개인정보입니다(#749). 읽기 전용이라도 admin 에게만 |
 | `create_gathering` (도구째) | 쓰기 — 만드는 순간 팀 전원에게 새 모임 알림이 나갑니다 |
@@ -320,6 +323,19 @@ AI에게 자연어로 물으면 아래 도구를 알아서 호출합니다. **"�
   취소 이력(`gthr_attd_hist.noshow_yn`)에 남고, `list_member_noshows` 가 회원별 횟수·내역을 돌려줍니다.
 - 알림은 기본으로 안 보냅니다. `notify: true` 일 때만 이 취소로 생긴 대기열 승급·빈 자리 알림이 나가며, 노쇼 당사자에겐 안 갑니다.
 - 앱 관리자 화면(모임 관리 → 참석자)의 「노쇼 처리」와 같은 코어(`lib/gathering/noshow.ts`)입니다.
+
+### 운영진 참석 정정(`cancel_gathering_attendance`·`add_gathering_attendance`) — 노쇼 아님
+
+- 기록과 현실이 다를 때(본인 요청으로 대신 빼기·현장에서 확인한 참석자 넣기) 쓰는 도구입니다(#782). 지난 모임 정정은
+  보통 취소 1 + 추가 1 입니다. **노쇼로 남겨야 하면 `mark_gathering_noshow`** 를 쓰세요 — 이 취소는 노쇼 횟수에 안 잡힙니다.
+- **`dry_run` 기본값이 `true`** 입니다(다른 쓰기 도구와 다름). 그대로 불러 대상·모임을 확인한 뒤 `dry_run: false` 로 실제 처리합니다.
+- 취소는 관리자 화면의 참석 취소와 같은 코어(`lib/gathering/admin-attendance.ts`)라 취소 이력(`gthr_attd_hist`)에 actor=admin ·
+  처리자 · 사유가 남고(`list_gathering_attendance_history` 의 `by=admin`), 승인제 모임은 신청 행까지 정리되며, 정원이 찬 모임이면
+  본인 취소처럼 대기자가 올라갑니다. 참석 행이 지워지므로 출석·PB클래스 집계에서 빠집니다.
+- 추가는 관리자 화면의 참석 추가와 같은 RPC(`admin_add_gthr_attendance`) — 정원·참여조건을 보지 않습니다(정원 초과면 `warnings`).
+  참석 이력 테이블은 취소만 쌓으므로 **추가의 처리자·사유는 감사 기록(`mcp_audit_log`)** 에 남습니다.
+- 알림은 기본으로 안 보냅니다. 취소에서 `notify_member: true` 면 당사자에게 「운영진이 참석을 취소했어요」(사유 포함, 모임 변경 알림 갈래),
+  `notify: true` 면 대기열 승급·빈 자리 알림이 나갑니다.
 
 ### 일정 소식 등록(`create_sch_post`) — `create_gathering` 과 같은 약속
 
