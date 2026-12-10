@@ -22,6 +22,7 @@ import { createGatheringViaMcp } from "@/lib/mcp/create-gathering";
 import { updateGatheringViaMcp } from "@/lib/mcp/update-gathering";
 import { listKakaoRoomMembers } from "@/lib/mcp/list-kakao-room-members";
 import { listGatheringAttendanceHistory } from "@/lib/mcp/gathering-attendance-history";
+import { LIST_GATHERINGS_MAX_DAYS, listGatherings } from "@/lib/mcp/list-gatherings";
 import { listMemberNoshowsViaMcp, markGatheringNoshowViaMcp } from "@/lib/mcp/gathering-noshow";
 import { addGatheringAttendanceViaMcp, cancelGatheringAttendanceViaMcp } from "@/lib/mcp/gathering-attendance";
 import {
@@ -188,7 +189,7 @@ async function runDuesTool<T>(
  *
  * 권한: 도구 대부분은 인증된 팀 멤버면 호출할 수 있고, **앱이 관리자에게만 보여주는 것**만
  *   admin 으로 좁힌다(#496) — `send_push`·`send_kakao_notice`·`list_members_attendance`·
- *   `list_kakao_room_members`·`list_gathering_attendance_history`·`mark_gathering_noshow`·`list_member_noshows`·`cancel_gathering_attendance`·`add_gathering_attendance`·`create_gathering` 은 도구째, `get_member_profile` 의 생년월일·성별(+ `list_recent_members` 포함 시작 정보)과 `list_gathering_non_attendees` 의 참석
+ *   `list_kakao_room_members`·`list_gatherings`·`list_gathering_attendance_history`·`mark_gathering_noshow`·`list_member_noshows`·`cancel_gathering_attendance`·`add_gathering_attendance`·`create_gathering` 은 도구째, `get_member_profile` 의 생년월일·성별(+ `list_recent_members` 포함 시작 정보)과 `list_gathering_non_attendees` 의 참석
  *   통계는 필드 단위로. 판정은 전부 `ctx.is_admin` 이며, 게이트는 도구 핸들러가 아니라
  *   **쿼리·발송 함수 안**에 있다(호출부가 늘어도 새지 않게).
  *
@@ -295,6 +296,26 @@ const handler = createMcpHandler(
             to: args.to,
           }),
         ),
+    );
+
+    server.registerTool(
+      "list_gatherings",
+      {
+        title: "기간 팀 모임 목록(참석자 id 포함)",
+        description:
+          `기간(KST, from·to 양끝 포함, 최대 ${LIST_GATHERINGS_MAX_DAYS}일) 안에 시작하는 우리 팀 모임 전부를 시작 시각 오름차순으로 돌려줍니다. ` +
+          "운영진(admin) 전용 읽기 도구입니다(참석자 명단이 들어가므로). 삭제·취소된 모임도 del_yn=true 로 실려 '사라진 모임'을 알 수 있습니다. " +
+          "각 모임에 gthr_id·이름·종류·종목·시작/종료(UTC ISO)·장소·정원·작성자(crt_by)·upd_at·참석자 수가 있고, " +
+          "include_attendees(기본 true)면 attendees=[{mem_id, crt_at(신청 시각)}] — 이름·연락처는 없습니다(get_member_profile 로). 본문(desc_txt)은 list_today_gatherings 로 보세요. " +
+          "updated_since(ISO 시각)를 주면 그 뒤에 만들어지거나 수정·삭제됐거나 참석 신청·취소가 있었던 모임만 남깁니다(매일 동기화용).",
+        inputSchema: {
+          from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD 형식이어야 합니다."),
+          to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD 형식이어야 합니다."),
+          include_attendees: z.boolean().optional().describe("참석자 id 목록을 실을지(기본 true)"),
+          updated_since: z.string().optional().describe("이 시각(ISO, 예: 2026-12-01T00:00:00+09:00) 이후 바뀐 모임만"),
+        },
+      },
+      async (args, extra) => runTool(extra, (ctx, supabase) => listGatherings(supabase, ctx, args)),
     );
 
     server.registerTool(
