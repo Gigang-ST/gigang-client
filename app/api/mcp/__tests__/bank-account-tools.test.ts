@@ -135,6 +135,29 @@ describe("list_dues_project_bank_accounts (#791)", () => {
     expect(new Set(fake.tables.mem_bank_view_log.map((r) => r.view_req_id)).size).toBe(1);
   });
 
+  it("입금자 전원이 팀을 떠났어도 실패하지 않고 사람마다 note 로 답한다(기록·계좌 없음)", async () => {
+    const { fake, db } = setup();
+    fake.tables.team_mem_rel = fake.tables.team_mem_rel.filter((r) => r.team_id !== TEAM);
+    const res = await listDuesProjectBankAccountsViaMcp(db, ctx(), { projectId: PRJ });
+    expect(res.count).toBe(2);
+    expect(res.registered_count).toBe(0);
+    expect(res.audit_logged).toBe(false);
+    expect(res.members.every((m) => "note" in m && m.registered === null)).toBe(true);
+    expect(JSON.stringify(res)).not.toContain("123456789012");
+    expect(fake.tables.mem_bank_view_log).toHaveLength(0);
+  });
+
+  it("일부만 떠났으면 남은 사람만 계좌·기록, 떠난 사람은 note", async () => {
+    const { fake, db } = setup();
+    fake.tables.team_mem_rel = fake.tables.team_mem_rel.filter((r) => r.mem_id !== M2);
+    const res = await listDuesProjectBankAccountsViaMcp(db, ctx(), { projectId: PRJ });
+    const m2 = res.members.find((m) => m.member_id === M2)!;
+    const m1 = res.members.find((m) => m.member_id === M1)!;
+    expect("note" in m2).toBe(true);
+    expect(m1).toMatchObject({ account_no: "123456789012" });
+    expect(fake.tables.mem_bank_view_log.map((r) => r.target_mem_id)).toEqual([M1]);
+  });
+
   it("다른 팀 프로젝트는 없는 것처럼", async () => {
     const { fake, db } = setup();
     await expect(listDuesProjectBankAccountsViaMcp(db, ctx(), { projectId: OTHER_PRJ })).rejects.toThrow("찾을 수 없습니다");

@@ -8,7 +8,7 @@
 -- 그래야 "내 계좌를 누가 봤나"를 회원 기준으로 바로 셀 수 있다.
 --
 -- 계좌 값 자체는 여기 담지 않는다(이 로그가 계좌 사본이 되지 않게).
--- 앱은 이 행을 **먼저** 쓰고 성공했을 때만 계좌를 돌려준다(fail-closed — lib/bank-account/core.ts).
+-- 앱은 이 행을 **먼저** 쓰고 성공했을 때만 계좌를 돌려준다(fail-closed — lib/bank-account-core.ts).
 --
 -- 보안: service_role 전용. RLS 켜고 정책 없음 → anon/authenticated 는 어떤 행도 못 본다
 --       (mcp_audit_log · chg_hist 와 같은 방식).

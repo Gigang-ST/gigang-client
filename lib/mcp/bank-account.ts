@@ -101,6 +101,8 @@ export async function listDuesProjectBankAccountsViaMcp(
             source: "mcp",
             scope: "project",
             refId: prjId,
+            // 전원이 팀을 떠났어도 실패시키지 않는다 — 아래에서 사람마다 note 로 답한다
+            allowEmpty: true,
           });
     const byId = new Map(accounts.map((a) => [a.mem_id, a]));
     const members = targets.members.map((m) => {

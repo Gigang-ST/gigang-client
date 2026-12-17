@@ -98,6 +98,7 @@ export async function revealDuesProjectBankAccountsAction(
         source: "admin_ui",
         scope: "project",
         refId: prjId,
+        allowEmpty: true,
       });
       return { ok: true as const, accounts };
     } catch (e) {

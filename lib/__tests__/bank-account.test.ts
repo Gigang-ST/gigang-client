@@ -1,5 +1,5 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join, relative } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
@@ -62,6 +62,40 @@ describe("계좌 칸 권한 회귀 방지(#791)", () => {
     const cols = /MEM_MST_SELF_COLUMNS\s*=\s*"([^"]+)"/.exec(code)?.[1] ?? "";
     expect(cols).toContain("mem_id");
     expect(cols).not.toContain("bank_");
+  });
+
+  it("app/·lib/·components/ 어디서도 로그인 세션으로 mem_mst 를 `*` 로 읽지 않는다(select(\"*\")·select()·임베드 mem_mst(*))", () => {
+    // 계좌 칸 SELECT 를 거둔 뒤로 `*` 는 permission denied 다. 관문(app-member.ts) 하나만 지키면 다른 화면의
+    // `*` 가 배포 뒤에야 터진다 — 전역으로 본다. service_role 전용 파일(lib/supabase/admin 만 쓰는 곳)은 RLS·칸 권한을
+    // 우회하므로 뺀다. 테스트·스토리 파일도 뺀다.
+    const root = process.cwd();
+    const files: string[] = [];
+    const walk = (dir: string) => {
+      for (const name of readdirSync(dir)) {
+        if (name === "node_modules" || name === "__tests__" || name.startsWith(".")) continue;
+        const full = join(dir, name);
+        if (statSync(full).isDirectory()) walk(full);
+        else if (/\.(ts|tsx)$/.test(name) && !/\.(test|stories)\.tsx?$/.test(name)) files.push(full);
+      }
+    };
+    for (const d of ["app", "lib", "components"]) walk(join(root, d));
+    expect(files.length).toBeGreaterThan(100);
+
+    const offenders: string[] = [];
+    for (const file of files) {
+      const src = readFileSync(file, "utf8");
+      const usesAdmin = src.includes("@/lib/supabase/admin");
+      const usesSession = /@\/lib\/supabase\/(server|client)["']/.test(src) || /\bsupabase\b.*getCurrentMember|getCurrentMember\(/.test(src);
+      if (usesAdmin && !usesSession) continue; // service_role 전용
+      const code = src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+      // 임베드 mem_mst(*) / mem_mst!fk(*) / alias:mem_mst(*)
+      if (/mem_mst(![\w]+)?\s*\(\s*\*\s*\)/.test(code)) offenders.push(`${relative(root, file)}: mem_mst(*) 임베드`);
+      // .from("mem_mst") 체인 안의 select("*…") 또는 select()
+      for (const m of code.matchAll(/\.from\(\s*["'`]mem_mst["'`]\s*\)([\s\S]*?)(?:;|\.from\()/g)) {
+        if (/\.select\(\s*\)|\.select\(\s*["'`]\s*\*/.test(m[1])) offenders.push(`${relative(root, file)}: mem_mst select(*)`);
+      }
+    }
+    expect(offenders).toEqual([]);
   });
 
   it("마이그레이션은 계좌 두 칸만 빼고 다시 준다", () => {

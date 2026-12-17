@@ -139,13 +139,18 @@ export async function revealMemberBankAccounts(
     scope: BankViewScope;
     /** scope=project 일 때 회비 프로젝트 id */
     refId?: string | null;
+    /** 팀 소속이 한 명도 없을 때 not_found 대신 빈 배열(기록도 없음) — 프로젝트 대상이 전원 탈퇴한 경우 */
+    allowEmpty?: boolean;
   },
 ): Promise<MemberBankAccount[]> {
   if (input.memIds.length > BANK_REVEAL_MAX) {
     throw new BankAccountError(`한 번에 ${BANK_REVEAL_MAX}명까지만 볼 수 있어요.`, "invalid");
   }
   const ids = await filterTeamMemIds(db, input.teamId, input.memIds);
-  if (ids.length === 0) throw new BankAccountError("해당 회원을 찾을 수 없습니다.", "not_found");
+  if (ids.length === 0) {
+    if (input.allowEmpty) return [];
+    throw new BankAccountError("해당 회원을 찾을 수 없습니다.", "not_found");
+  }
 
   const viewReqId = crypto.randomUUID();
   const { error: logErr } = await db.from("mem_bank_view_log").insert(

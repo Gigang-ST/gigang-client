@@ -78,6 +78,11 @@ const rows = await fetchAllRows(
   - `mem_mst` 에 **새 칸을 더하면** 로그인 세션은 그 칸을 못 읽는다. 앱(사용자 세션)이 읽어야 하면 같은 마이그레이션에
     `GRANT SELECT (<칸>) ON public.mem_mst TO anon, authenticated;` 를 넣는다.
   - 계좌는 서버의 service_role 로만 읽는다 — 본인은 `getMyBankAccount()`, 운영진은 `lib/bank-account-core.ts`(조회 기록을 먼저 남긴다).
+  - ⚠️ **마이그레이션 2 적용 뒤엔 그 이전 배포로 Vercel Instant Rollback 하지 않는다** — 옛 코드는 `select("*")` 라 모든 화면이
+    로그아웃된 것처럼 된다. 되돌려야 하면 **먼저** `GRANT SELECT ON public.mem_mst TO anon, authenticated;` 로 권한을 복구한 뒤 롤백한다.
+  - ⚠️ `GRANT ALL ON ALL TABLES IN SCHEMA public TO authenticated`(대시보드 "권한 초기화"·덤프 복원 스크립트에 흔하다)를 돌리면
+    표 단위 SELECT 가 되살아나 **계좌 칸 차단이 조용히 풀린다.** 그런 일괄 GRANT 뒤엔 마이그레이션 2 의 REVOKE/GRANT 를 다시 돌린다.
+    회귀 확인: `lib/__tests__/bank-account.test.ts`(코드 쪽 `*` 금지 전역 스캔).
 
 ## 에러 처리
 

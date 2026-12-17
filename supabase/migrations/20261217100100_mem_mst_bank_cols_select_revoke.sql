@@ -21,6 +21,8 @@
 --    새 칸을 앱(사용자 세션)이 읽어야 하면 같은 마이그레이션에 `GRANT SELECT (<칸>) ON public.mem_mst TO anon, authenticated;` 를 넣는다.
 --
 -- 되돌리기(문제 시): GRANT SELECT ON public.mem_mst TO anon, authenticated;
+-- ⚠️ 이 파일 적용 뒤 그 이전 배포로 Instant Rollback 하려면 **반드시 위 GRANT 를 먼저** 돌린다(옛 코드는 select("*")).
+-- ⚠️ 일괄 `GRANT ALL ON ALL TABLES IN SCHEMA public TO authenticated` 는 이 차단을 조용히 푼다 — 그 뒤엔 이 파일을 다시 돌린다.
 SET lock_timeout = '3s';
 
 REVOKE SELECT ON TABLE public.mem_mst FROM anon, authenticated;
