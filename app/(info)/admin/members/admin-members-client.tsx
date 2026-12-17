@@ -62,6 +62,7 @@ import {
   ResponsiveDrawerTitle,
   ResponsiveDrawerDescription,
 } from "@/components/common/responsive-drawer";
+import { MemberBankAccountPanel } from "@/components/admin/bank-account-view";
 import { SegmentControl } from "@/components/common/segment-control";
 import { H2, Body, Caption, Micro, SectionLabel } from "@/components/common/typography";
 import { Badge } from "@/components/ui/badge";
@@ -1661,6 +1662,9 @@ export function AdminMembersClient({
                   />
                 )}
               </div>
+
+              {/* 환급계좌(#791) — 등록 여부만 먼저, 번호는 「계좌 보기」(조회 기록 남김). 회원별 remount */}
+              <MemberBankAccountPanel key={`bank-${selectedMember.id}`} memId={selectedMember.id} />
 
               {/* 온보딩 러닝 프로필 — 회원별 remount로 이전 회원 값 잔상 방지 */}
               <OnboardingSection

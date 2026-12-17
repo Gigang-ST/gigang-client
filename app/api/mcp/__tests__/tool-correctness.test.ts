@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -516,6 +516,22 @@ describe("M-03 불변식 — 민감정보(phone/email/bank) 미노출 (G-7 회�
     for (const lit of literals) {
       for (const col of banned) {
         expect(lit.includes(col)).toBe(false);
+      }
+    }
+  });
+
+  it("계좌 칸은 lib/mcp·라우트 어디에도 없다 — 환급계좌 도구(#791)도 코어(lib/bank-account-core.ts)를 거친다", () => {
+    // M-03 의 유일한 예외(환급계좌)는 admin + 조회 기록을 강제하는 코어 한 곳만 계좌 칸을 읽는다.
+    // lib/mcp 의 어떤 파일이 계좌·연락처 칸을 직접 select 하기 시작하면(기록을 우회하는 길) 여기서 깨진다.
+    const dir = join(process.cwd(), "lib/mcp");
+    const files = readdirSync(dir)
+      .filter((f) => f.endsWith(".ts"))
+      .map((f) => join(dir, f));
+    files.push(join(process.cwd(), "app/api/mcp/[transport]/route.ts"));
+    for (const file of files) {
+      const code = readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+      for (const col of ["bank_nm", "bank_acct_no", "phone_no", "email_addr"]) {
+        expect({ file, has: code.includes(col) }).toEqual({ file, has: false });
       }
     }
   });

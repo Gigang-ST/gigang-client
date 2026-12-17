@@ -25,7 +25,7 @@ export const WORKOUTS_MAX_LIMIT = 100;
 
 type TeamMember = { mem_id: string; mem_nm: string };
 
-async function resolveTeamMember(
+export async function resolveTeamMember(
   db: Db,
   teamId: string,
   params: { memberId?: string; name?: string },

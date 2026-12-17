@@ -68,6 +68,9 @@ Before any Next.js work, find and read the relevant doc in `node_modules/next/di
   추가·변경한다. 안 넣을 거면 이유를 PR 본문(템플릿 「운영 MCP 반영」)에 적는다. 절차는 `app/api/mcp/README.md` §7 (ADR-0006)
   - 새 도구엔 **annotations(`readOnlyHint`·`destructiveHint`)를 꼭 단다** — 외부 자동화가 읽기 전용으로 붙을 때 쓰기 도구를
     가려내는 표시다. 빠뜨리면 `app/api/mcp/__tests__/tool-annotations.test.ts` 가 실패한다(#777)
+- **계좌 칸 권한(#791)**: 로그인 세션은 `mem_mst.bank_nm·bank_acct_no` 를 못 읽는다(칸 단위 SELECT). `mem_mst` 를 `select("*")` 금지,
+  새 칸은 GRANT 필요, 마이그레이션 `20261217100100` 적용 뒤 이전 배포 Instant Rollback 금지(먼저 GRANT 복구), 일괄 `GRANT ALL ON ALL TABLES`
+  주의 — 상세 `.claude/docs/coding-standards.md` §RLS
 - **멤버 조회**: `getCurrentMember()` (`lib/queries/member.ts`) — React cache()로 같은 렌더 내 중복 쿼리 방지
 - **폼 검증**: Zod 스키마를 `lib/validations/`에 정의하고 React Hook Form과 통합
 - **에이전트 활용**: 작업 영역에 맞는 서브에이전트에 위임할 것 (프론트엔드, 백엔드, DevOps)
