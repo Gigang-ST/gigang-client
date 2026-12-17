@@ -1,10 +1,14 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { getDuesProjectRefundTargets, getMemberBankStatuses } from "@/lib/bank-account-core";
 import { dayjs } from "@/lib/dayjs";
 import { getProjectDetail } from "@/lib/queries/dues";
+import { getRequestTeamContext } from "@/lib/queries/request-team";
+import { createUntypedAdminClient } from "@/lib/supabase/admin";
 import { cn } from "@/lib/utils";
 
+import { BankAccountUnavailable, ProjectBankAccountsPanel, type RefundTargetView } from "@/components/admin/bank-account-view";
 import { EmptyState } from "@/components/common/empty-state";
 import { Body, Caption, H2, Micro } from "@/components/common/typography";
 import { Button } from "@/components/ui/button";
@@ -26,6 +30,36 @@ export default async function DuesProjectDetailPage({
   const { prjId } = await params;
   const detail = await getProjectDetail(prjId);
   if (!detail) notFound();
+
+  // 환급 대상 계좌(#791) — 입금한 회원 명단·등록 여부만 서버에서. 번호는 「모두 보기」가 조회 기록을 남기고 내려받는다.
+  // (레이아웃이 이미 admin·회비 기능을 확인했다.)
+  // 부가 카드라 **실패해도 회비 페이지 전체를 죽이지 않는다** — 카드만 오류 안내로 물러난다.
+  const { teamId } = await getRequestTeamContext();
+  let refundView: { targets: RefundTargetView[]; unmatchedCnt: number } | null = null;
+  try {
+    const bankDb = createUntypedAdminClient();
+    const refund = await getDuesProjectRefundTargets(bankDb, teamId, prjId);
+    const bankStatuses = new Map(
+      (await getMemberBankStatuses(bankDb, teamId, refund.members.map((m) => m.mem_id))).map((s) => [s.mem_id, s]),
+    );
+    refundView = {
+      unmatchedCnt: refund.unmatched_cnt,
+      // 상태 조회에서 빠진 사람 = 팀 소속이 아님(탈퇴 등) — 「미등록」과 구분해 보여 준다
+      targets: refund.members.map((m) => {
+        const st = bankStatuses.get(m.mem_id);
+        return {
+          mem_id: m.mem_id,
+          mem_nm: m.mem_nm,
+          deposit_amt: m.deposit_amt,
+          in_team: !!st,
+          registered: st?.registered ?? false,
+          updated_at: st?.updated_at ?? null,
+        };
+      }),
+    };
+  } catch (e) {
+    console.error("[admin/dues/projects] 환급 대상 계좌 조회 실패", e);
+  }
 
   return (
     <div className="flex flex-col gap-4 px-6 pb-6 pt-4">
@@ -67,6 +101,12 @@ export default async function DuesProjectDetailPage({
           </Micro>
         )}
       </CardItem>
+
+      {refundView ? (
+        <ProjectBankAccountsPanel prjId={detail.prjId} targets={refundView.targets} unmatchedCnt={refundView.unmatchedCnt} />
+      ) : (
+        <BankAccountUnavailable />
+      )}
 
       {detail.rows.length === 0 ? (
         <EmptyState

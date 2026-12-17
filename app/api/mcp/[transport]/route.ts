@@ -41,6 +41,7 @@ import {
   uploadDuesXlsx,
 } from "@/lib/mcp/dues";
 import { issueCouponsViaMcp, listCouponsViaMcp } from "@/lib/mcp/coupons";
+import { getMemberBankAccountViaMcp, listDuesProjectBankAccountsViaMcp } from "@/lib/mcp/bank-account";
 import { WORKOUTS_DEFAULT_LIMIT, WORKOUTS_MAX_LIMIT, listMemberWorkouts } from "@/lib/mcp/intervals";
 import { COUPON_ISSUE_MAX, COUPON_TEXT_MAX, COUPON_TYPES } from "@/lib/validations/coupon";
 import { createSchPostViaMcp } from "@/lib/mcp/create-sch-post";
@@ -190,7 +191,7 @@ async function runDuesTool<T>(
  *
  * 권한: 도구 대부분은 인증된 팀 멤버면 호출할 수 있고, **앱이 관리자에게만 보여주는 것**만
  *   admin 으로 좁힌다(#496) — `send_push`·`send_kakao_notice`·`list_members_attendance`·
- *   `list_kakao_room_members`·`list_gatherings`·`list_gathering_attendance_history`·`mark_gathering_noshow`·`list_member_noshows`·`cancel_gathering_attendance`·`add_gathering_attendance`·`create_gathering` 은 도구째, `get_member_profile` 의 생년월일·성별(+ `list_recent_members` 포함 시작 정보)과 `list_gathering_non_attendees` 의 참석
+ *   `list_kakao_room_members`·`list_gatherings`·`list_gathering_attendance_history`·`mark_gathering_noshow`·`list_member_noshows`·`cancel_gathering_attendance`·`add_gathering_attendance`·`create_gathering`·`get_member_bank_account`·`list_dues_project_bank_accounts` 은 도구째, `get_member_profile` 의 생년월일·성별(+ `list_recent_members` 포함 시작 정보)과 `list_gathering_non_attendees` 의 참석
  *   통계는 필드 단위로. 판정은 전부 `ctx.is_admin` 이며, 게이트는 도구 핸들러가 아니라
  *   **쿼리·발송 함수 안**에 있다(호출부가 늘어도 새지 않게).
  *
@@ -201,6 +202,9 @@ async function runDuesTool<T>(
  *   - **회비 도구 6종**(#702 — `upload_dues_xlsx`·`list_dues_inbox`·`confirm_dues_txns`·`cancel_dues_txn`·
  *     `reclassify_dues_txn`·`get_dues_balances`) — 전부 admin 전용 + 회비 기능이 켜진 팀만(`runDuesTool`).
  *   - **쿠폰 도구 2종**(#712 — `issue_coupons` admin 전용 · `list_coupons` admin 전체/회원 본인 것만) — 회비 기능이 켜진 팀만(`runDuesTool`).
+ *   - **회원 환급계좌 2종**(#791 — `get_member_bank_account`·`list_dues_project_bank_accounts`, admin 전용) — **M-03(계좌·연락처
+ *     미반환)의 유일한 명시적 예외**(대표님 지시). 부를 때마다 `mem_bank_view_log` 에 조회 기록을 먼저 남기고, 실패하면 계좌를 안 준다.
+ *     계좌 칸을 읽는 곳은 `lib/bank-account-core.ts` 하나뿐이고 다른 도구는 여전히 계좌·연락처를 반환하지 않는다.
  *   - **회원 운동 요약 1종**(#760 — `list_member_workouts`, admin 전용) — 회원이 intervals.icu 를 연결해 동의한 요약(날짜·종목·거리·시간·페이스)만. 키·심박·경로는 저장하지 않는다.
  *   - **내 것**(마일리지런 개인 도구 7종, #497) — 대상 멤버를 인자로 받지 않고 `ctx.mem_id` 로만
  *     스코프한다. admin 이어도 남의 기록에는 손대지 못한다.
@@ -1337,6 +1341,54 @@ const handler = createMcpHandler(
             from: args.from,
             to: args.to,
             limit: args.limit,
+          }),
+        ),
+    );
+
+    // ── 회원 환급계좌 2종(#791) — M-03(계좌·연락처 미반환)의 유일한 명시적 예외. admin 전용 + 조회 기록 필수. ──
+
+    server.registerTool(
+      "get_member_bank_account",
+      {
+        title: "회원 환급계좌 조회",
+        annotations: READ_ONLY,
+        description:
+          "회원이 등록한 환급계좌(은행·계좌번호·예금주)와 등록 여부·마지막 수정 시각을 봅니다. 운영진(admin) 전용입니다. " +
+          "**부를 때마다 조회 기록(누가·언제·누구의 계좌를·MCP 경로로)이 남습니다** — 환급처럼 꼭 필요할 때만 부르세요. " +
+          "member_id(uuid) 또는 name(이름 완전일치) 중 하나를 주세요 — 동명이인이면 member_id 로 다시 부릅니다. " +
+          "예금주는 회원 이름입니다(앱이 이름을 예금주로 씁니다). registered=false 면 계좌를 아직 안 넣은 것입니다. " +
+          "금융정보이니 환급을 처리하는 사람에게만 보여 주고, 다른 곳에 옮겨 적지 마세요.",
+        inputSchema: {
+          member_id: z.string().uuid().optional(),
+          name: z.string().min(1).optional(),
+        },
+      },
+      async (args, extra) =>
+        runTool(extra, (ctx, supabase) =>
+          getMemberBankAccountViaMcp(supabase, ctx, { memberId: args.member_id, name: args.name }),
+        ),
+    );
+
+    server.registerTool(
+      "list_dues_project_bank_accounts",
+      {
+        title: "회비 프로젝트 환급 대상 계좌",
+        annotations: READ_ONLY,
+        description:
+          "회비 프로젝트(모금 — 예: 행사 참가비)에 확정 입금한 회원들의 환급계좌를 한 번에 봅니다(입금 합계 큰 순). 운영진(admin) 전용, 회비 기능을 쓰는 팀만. " +
+          "**부르면 대상 회원 한 명마다 조회 기록이 남습니다.** project_id(uuid) 또는 project_name(이름 완전일치) 중 하나를 주세요. " +
+          "회원과 매칭되지 않은 입금(입금자명만 있는 것)은 계좌를 알 수 없어 unmatched_deposit_count 로만 셉니다. " +
+          "금융정보이니 환급을 처리하는 사람에게만 보여 주세요.",
+        inputSchema: {
+          project_id: z.string().uuid().optional(),
+          project_name: z.string().min(1).optional(),
+        },
+      },
+      async (args, extra) =>
+        runDuesTool(extra, (ctx, supabase) =>
+          listDuesProjectBankAccountsViaMcp(supabase, ctx, {
+            projectId: args.project_id,
+            projectName: args.project_name,
           }),
         ),
     );

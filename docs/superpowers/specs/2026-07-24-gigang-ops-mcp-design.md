@@ -68,6 +68,13 @@
   - **일시 입력은 KST 벽시계 형식 하나만 받는다**(`YYYY-MM-DD HH:mm`). `Z`·오프셋 표기를 섞어 받으면 `dayjs.tz(x,'Asia/Seoul')` 가 그 값을 다시 KST 로 해석해 **9시간이 조용히 밀린다** — 에러 없이 엉뚱한 시각에 벙이 선다.
 - **거부 타입은 하나로 공유한다**: `ToolDeniedError`(`lib/mcp/queries.ts`). `SendPushDeniedError`가 이를 상속하고, 라우트는 이 타입 하나만 잡아 사유를 노출한다. 게이트가 늘 때마다 라우트 catch 목록을 손대야 하면 언젠가 한 곳을 빠뜨려 사유가 일반 메시지로 마스킹된다.
 - **민감정보 전면 차단**: `phone_no·email_addr·bank_nm·bank_acct_no`는 **어떤 도구도, 어떤 권한(admin 포함)도 반환하지 않는다.** 쿼리 select 목록에서 아예 제외 — 코드 레벨 불변식(M-03). 이 불변식은 권한 분기가 아니라 절대선이며, 위의 생일·성별 분기와는 층이 다르다(저쪽은 admin이면 보인다).
+  - **유일한 명시적 예외 — 환급계좌(#791, 2026-12-17 대표님 지시)**: 운영진이 참가비 차액 등을 돌려줄 때 계좌를 볼 길이 없어
+    환급 업무가 막혔다. 그래서 **계좌(`bank_nm·bank_acct_no`)만**, 아래 세 조건을 모두 갖춘 두 도구에서만 연다 —
+    `get_member_bank_account`·`list_dues_project_bank_accounts`(`lib/mcp/bank-account.ts`).
+    ① **admin 전용**(쿼리 전에 거부) ② **조회 기록 필수** — `mem_bank_view_log` 에 누가·언제·누구를·경로(`mcp`)를 **먼저** 쓰고,
+    실패하면 계좌를 주지 않는다(fail-closed) ③ 계좌 칸을 읽는 코드는 `lib/bank-account-core.ts` 하나뿐 — `lib/mcp/` 의 다른 파일과
+    라우트는 여전히 계좌·연락처 칸 이름조차 갖지 않는다(정적 스캔 테스트). **연락처(`phone_no·email_addr`)는 예외 없이 영구 제외**다.
+    관리자 화면(`/admin/members` 상세 · `/admin/dues/members/<id>` · `/admin/dues/projects/<id>`)도 같은 코어·같은 기록을 쓴다(경로 `admin_ui`).
 
 ## 4. 도구 I/O 스키마
 
@@ -215,6 +222,8 @@ order by push_enabled asc, m.mem_nm;
 | G-5 | 비활성(mem_st_cd≠active) 멤버 토큰 | 임의 도구 | DENY 401 |
 | G-6 | 팀 T 토큰 | 읽기 도구 | 팀 T 행만 반환, 타 팀 데이터 0건 |
 | G-7 | 임의 토큰(admin 포함) | `get_member_profile` | 응답에 phone_no·email_addr·bank_nm·bank_acct_no **미포함** |
+| G-18 | member | `get_member_bank_account`·`list_dues_project_bank_accounts` | DENY (조회 기록·계좌 쿼리 0회) — #791 |
+| G-19 | owner/admin | `get_member_bank_account` | 계좌 반환 + `mem_bank_view_log` 1행(`view_src_cd=mcp`). 기록 실패 시 계좌 미반환 — #791 |
 | G-9 | member | `list_members_attendance` | DENY (쿼리 실행 0회) — #496 |
 | G-10 | member | `get_member_profile` | 응답에 birth_dt·gdr_enm **키 자체가 없음**(select 에서 제외) — #496 |
 | G-11 | owner/admin | `get_member_profile` | 응답에 birth_dt·gdr_enm 포함 — #496 |
@@ -225,7 +234,7 @@ order by push_enabled asc, m.mem_nm;
 | G-15 | 임의 토큰 | `list_my_activities` | 내 `prt_id` 행만. 남의 기록 0건 — #497 |
 | G-16 | 미승인 참가자 | 마일리지런 개인 도구 전부 | DENY (승인 안내 메시지) — #497 |
 
-M-02 = 위 매트릭스 100% 통과. (민감정보는 권한 분기 없이 전면 차단 — G-7은 M-03 불변식과도 연결.)
+M-02 = 위 매트릭스 100% 통과. (민감정보는 권한 분기 없이 전면 차단 — G-7은 M-03 불변식과도 연결. 단 환급계좌 두 도구는 #791 예외 — G-18·G-19.)
 
 ## 7. 에러 처리
 
