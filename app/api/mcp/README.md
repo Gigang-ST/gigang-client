@@ -98,6 +98,8 @@ AI에게 자연어로 물으면 아래 도구를 알아서 호출합니다. **"�
 | `issue_coupons` | `items`(`mem_id`·`type`·`text`·`amount?`·`exp_dt?`), `dry_run?` | 쿠폰(싱글렛 할인·대회 참가지원·프로젝트 참가비 할인·기타)을 회원별로 기록 — 장부일 뿐 자동 차감 없음 | **admin** · 회비 사용 팀 |
 | `list_coupons` | `mem_id?`(admin), `status?`(`active`·`used`·`expired`) | 쿠폰 목록 — admin 은 팀 전체, 일반 회원은 내 쿠폰만 | 인증 멤버 · 회비 사용 팀 |
 | `list_member_workouts` | `member_id`(uuid) 또는 `name`, `from?`·`to?`(YYYY-MM-DD), `limit?`(기본 30, 최대 100) | intervals.icu 를 연결한 회원의 최근 운동 **요약**(날짜·종목·거리·시간·페이스). 연결 안 한 회원은 `connected: false` — 심박·경로 상세와 API 키는 저장·반환하지 않음(#760) | **admin** |
+| `get_member_bank_account` | `member_id`(uuid) 또는 `name` | 회원의 **환급계좌**(은행·계좌번호·예금주=회원 이름)·등록 여부·마지막 수정 시각. **부를 때마다 조회 기록이 남음**(#791) | **admin** |
+| `list_dues_project_bank_accounts` | `project_id`(uuid) 또는 `project_name` | 회비 프로젝트에 확정 입금한 회원 전원의 환급계좌(입금 합계 큰 순). 회원 미매칭 입금은 건수만. **대상마다 조회 기록**(#791) | **admin** · 회비 팀 |
 
 ### 읽기/쓰기 표시 — 도구 annotations (#777)
 
@@ -229,7 +231,10 @@ AI에게 자연어로 물으면 아래 도구를 알아서 호출합니다. **"�
 - (admin) (카톡 공지 원문을 붙여넣고) "이거 벙으로 등록해줘. 저장 전에 날짜 맞는지 먼저 보여줘"
 - (대회 접수 공지를 붙여넣고) "11월 20일 오전 10시 서울마라톤 접수 오픈, 소식으로 올려줘. 저장 전에 날짜 먼저 보여줘"
 
-> **연락처·이메일·계좌 정보는 어떤 도구도 반환하지 않습니다.** (가까운 역은 크루 매칭용으로 이미 프로필에 공개되는 값)
+> **연락처·이메일 정보는 어떤 도구도 반환하지 않습니다.** (가까운 역은 크루 매칭용으로 이미 프로필에 공개되는 값)
+> **계좌는 환급계좌 도구 두 개(`get_member_bank_account`·`list_dues_project_bank_accounts`)만 예외입니다**(#791, 대표님 지시) —
+> admin 전용이고, 부를 때마다 `mem_bank_view_log` 에 누가·언제·누구의 계좌를·MCP 경로로 봤는지 **먼저** 남기며, 기록에 실패하면
+> 계좌를 주지 않습니다. 다른 도구(`get_member_profile` 등)는 여전히 계좌를 반환하지 않습니다(M-03 — 설계 문서 §3.3).
 
 ### 권한 경계 — "앱에서 보이는 만큼만"
 
@@ -255,6 +260,7 @@ AI에게 자연어로 물으면 아래 도구를 알아서 호출합니다. **"�
 | 회비 도구 6종 `upload_dues_xlsx`·`list_dues_inbox`·`confirm_dues_txns`·`cancel_dues_txn`·`reclassify_dues_txn`·`get_dues_balances` (도구째) | 회비 거래·잔액은 앱에서도 관리자에게만 보이고, 확정은 개인 잔액을 바꿉니다. 회비 기능이 꺼진 팀(`feature.dues=false`)은 admin 이어도 거부 |
 | 쿠폰 발급 `issue_coupons` (도구째) | 쿠폰 발급은 운영진 업무입니다(앱 「회비 > 쿠폰」과 같은 경계). `list_coupons` 는 admin 이 아니면 인자와 무관하게 **내 쿠폰만** 돌려줍니다 |
 | `list_member_workouts` (도구째) | 회원이 intervals.icu 를 연결하며 「운영진은 날짜·종목·거리·시간·페이스 요약만 본다」에 동의한 범위입니다(연결 화면에 문구 명시). 일반 회원 도구엔 열지 않습니다 — 남의 운동 기록이라서 |
+| `get_member_bank_account`·`list_dues_project_bank_accounts` (도구째) | 금융정보라 앱에서도 관리자 화면(회원 상세·회비 프로젝트)에서 「계좌 보기」를 눌렀을 때만 보입니다. 같은 코어·같은 조회 기록(경로만 `admin_ui`/`mcp`로 갈림)을 씁니다(#791) |
 | `log_hyrox_record` 의 **`member_id`**(남의 기록 등록만) | 앱에서 남의 대회 기록을 넣는 건 관리자 「대신 등록」뿐입니다. 본인 기록은 멤버 누구나 넣습니다 |
 
 `update_gathering` 은 admin 전용이 아니라 **작성자 또는 admin** 입니다(앱의 수정 권한과 같습니다).

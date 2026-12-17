@@ -1,10 +1,14 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { getDuesProjectRefundTargets, getMemberBankStatuses } from "@/lib/bank-account-core";
 import { dayjs } from "@/lib/dayjs";
 import { getProjectDetail } from "@/lib/queries/dues";
+import { getRequestTeamContext } from "@/lib/queries/request-team";
+import { createUntypedAdminClient } from "@/lib/supabase/admin";
 import { cn } from "@/lib/utils";
 
+import { ProjectBankAccountsPanel } from "@/components/admin/bank-account-view";
 import { EmptyState } from "@/components/common/empty-state";
 import { Body, Caption, H2, Micro } from "@/components/common/typography";
 import { Button } from "@/components/ui/button";
@@ -26,6 +30,22 @@ export default async function DuesProjectDetailPage({
   const { prjId } = await params;
   const detail = await getProjectDetail(prjId);
   if (!detail) notFound();
+
+  // 환급 대상 계좌(#791) — 입금한 회원 명단·등록 여부만 서버에서. 번호는 「모두 보기」가 조회 기록을 남기고 내려받는다.
+  // (레이아웃이 이미 admin·회비 기능을 확인했다.)
+  const { teamId } = await getRequestTeamContext();
+  const bankDb = createUntypedAdminClient();
+  const refund = await getDuesProjectRefundTargets(bankDb, teamId, prjId);
+  const bankStatuses = new Map(
+    (await getMemberBankStatuses(bankDb, teamId, refund.members.map((m) => m.mem_id))).map((s) => [s.mem_id, s]),
+  );
+  const refundTargets = refund.members.map((m) => ({
+    mem_id: m.mem_id,
+    mem_nm: m.mem_nm,
+    deposit_amt: m.deposit_amt,
+    registered: bankStatuses.get(m.mem_id)?.registered ?? false,
+    updated_at: bankStatuses.get(m.mem_id)?.updated_at ?? null,
+  }));
 
   return (
     <div className="flex flex-col gap-4 px-6 pb-6 pt-4">
@@ -67,6 +87,8 @@ export default async function DuesProjectDetailPage({
           </Micro>
         )}
       </CardItem>
+
+      <ProjectBankAccountsPanel prjId={detail.prjId} targets={refundTargets} unmatchedCnt={refund.unmatched_cnt} />
 
       {detail.rows.length === 0 ? (
         <EmptyState

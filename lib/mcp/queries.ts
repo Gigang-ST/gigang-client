@@ -25,6 +25,8 @@ import {
  *   ([[troubleshooting/vitest-server-only-trap]]). 집계·정렬 등 순수 로직은 별도 export 해 단위 테스트한다.
  * - **민감정보 전면 차단(M-03 불변식)**: 어떤 select 목록에도 `phone_no·email_addr·bank_nm·
  *   bank_acct_no`를 포함하지 않는다. `get_member_profile`도 생일·성별·소개·아바타까지만 반환한다.
+ *   (유일한 예외는 환급계좌 도구 — `lib/mcp/bank-account.ts`, #791. 계좌 칸은 `lib/bank-account-core.ts` 만 읽고
+ *   이 파일은 계속 계좌·연락처를 select 하지 않는다.)
  * - **정본 행 규약(vers=0)**: `team_mem_rel`·`mem_mst`는 앱 전역과 동일하게 `vers=0 & del_yn=false`를
  *   현재 정본으로 본다(lib/queries/app-member.ts, lib/mcp/auth.ts 동일). 스펙 §5 baseline SQL 본문은
  *   `vers=0`을 생략했으나, dev 실데이터에는 `del_yn=false & vers>0`인 낡은 team_mem_rel 행이 존재해

@@ -72,6 +72,12 @@ const rows = await fetchAllRows(
 ### RLS (Row Level Security)
 - Supabase RLS 정책이 적용되어 있으므로 별도 권한 체크 불필요
 - 서버에서 `supabase.auth.getUser()`로 현재 사용자 확인
+- **RLS 는 행만 거르고 칸은 못 거른다.** `mem_mst` 는 같은 팀끼리 행 전체를 읽는 정책이라, 남에게 숨길 칸(계좌 `bank_nm`·`bank_acct_no`)은
+  **칸 단위 SELECT 권한**으로 막아 뒀다(#791, `20261217100100_mem_mst_bank_cols_select_revoke.sql`). 그래서
+  - 로그인 세션 클라이언트로 `mem_mst` 를 `select("*")`(임베드 `mem_mst(*)` 포함) 하지 않는다 — permission denied 로 떨어진다. 칸을 골라 읽는다.
+  - `mem_mst` 에 **새 칸을 더하면** 로그인 세션은 그 칸을 못 읽는다. 앱(사용자 세션)이 읽어야 하면 같은 마이그레이션에
+    `GRANT SELECT (<칸>) ON public.mem_mst TO anon, authenticated;` 를 넣는다.
+  - 계좌는 서버의 service_role 로만 읽는다 — 본인은 `getMyBankAccount()`, 운영진은 `lib/bank-account-core.ts`(조회 기록을 먼저 남긴다).
 
 ## 에러 처리
 

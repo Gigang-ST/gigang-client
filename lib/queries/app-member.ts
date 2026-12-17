@@ -12,8 +12,7 @@ export type AppMemberProfile = {
   phone: string;
   email: string | null;
   avatar_url: string | null;
-  bank_name: string | null;
-  bank_account: string | null;
+  // 계좌(bank_nm·bank_acct_no)는 여기 없다 — 로그인 세션은 그 칸을 못 읽는다(#791). 본인 계좌는 `getMyBankAccount()`.
   joined_at: string;
   status: string;
   admin: boolean;
@@ -33,7 +32,15 @@ export type AppMemberProfile = {
   inact_rsn_txt: string | null;
 };
 
-type MemMstRow = Database["public"]["Tables"]["mem_mst"]["Row"];
+/**
+ * 로그인 세션이 읽는 mem_mst 칸. **`*` 로 바꾸지 않는다** — 계좌 칸(bank_nm·bank_acct_no)은 로그인 세션에
+ * SELECT 권한이 없어(`20261217100100_mem_mst_bank_cols_select_revoke.sql`, #791) `*` 는 permission denied 로 떨어지고,
+ * 이 함수가 모든 인증 화면의 관문이라 **앱 전체가 로그아웃된 것처럼** 보인다. 회귀 테스트: `lib/__tests__/bank-account.test.ts`.
+ */
+export const MEM_MST_SELF_COLUMNS =
+  "mem_id, mem_nm, gdr_enm, birth_dt, phone_no, email_addr, avatar_url, oauth_kakao_id, oauth_google_id, vers, del_yn, crt_at, upd_at";
+
+type MemMstRow = Omit<Database["public"]["Tables"]["mem_mst"]["Row"], "bank_nm" | "bank_acct_no">;
 type TeamMemRelRow = Database["public"]["Tables"]["team_mem_rel"]["Row"];
 
 /**
@@ -68,7 +75,7 @@ export async function fetchMemMstWithTeamRel(
   // 임베딩 쪽 필터는 `team_mem_rel.` 접두사로 건다. 바깥 `vers`/`del_yn`은 mem_mst 것이다.
   const { data, error } = await supabase
     .from("mem_mst")
-    .select("*, team_mem_rel!inner(*)")
+    .select(`${MEM_MST_SELF_COLUMNS}, team_mem_rel!inner(*)`)
     .eq("vers", 0)
     .eq("del_yn", false)
     .or(orFilter)
@@ -106,8 +113,6 @@ export function mapMstRelToAppMemberProfile(
     phone: mst.phone_no ?? "",
     email: mst.email_addr,
     avatar_url: mst.avatar_url,
-    bank_name: mst.bank_nm,
-    bank_account: mst.bank_acct_no,
     joined_at: rel.join_dt ?? "",
     status: rel.mem_st_cd,
     admin,

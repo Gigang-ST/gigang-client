@@ -1,10 +1,14 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { getMemberBankStatuses } from "@/lib/bank-account-core";
 import { dayjs } from "@/lib/dayjs";
 import { getMemberDuesDetail } from "@/lib/queries/dues";
+import { getRequestTeamContext } from "@/lib/queries/request-team";
+import { createUntypedAdminClient } from "@/lib/supabase/admin";
 import { cn } from "@/lib/utils";
 
+import { MemberBankAccountPanel } from "@/components/admin/bank-account-view";
 import { EmptyState } from "@/components/common/empty-state";
 import { Body, Caption, H2, Micro } from "@/components/common/typography";
 import { Button } from "@/components/ui/button";
@@ -25,6 +29,10 @@ export default async function AdminMemberDuesPage({
   const { memId } = await params;
   const detail = await getMemberDuesDetail(memId);
   if (!detail) notFound();
+  // 환급계좌(#791) — 등록 여부·수정 시각만 서버에서. 번호는 패널의 「계좌 보기」가 조회 기록을 남기고 내려받는다.
+  // (레이아웃이 이미 admin 을 확인했다.)
+  const { teamId } = await getRequestTeamContext();
+  const [bankStatus] = await getMemberBankStatuses(createUntypedAdminClient(), teamId, [memId]);
 
   const { memName, balAmt, lastCalcDt, anchorAmt, adjustments, items } = detail;
   const balColor = balAmt === null ? "" : balAmt < 0 ? "text-destructive" : balAmt > 0 ? "text-success" : "";
@@ -49,6 +57,8 @@ export default async function AdminMemberDuesPage({
           {balAmt === null ? "—" : `${balAmt > 0 ? "+" : ""}${balAmt.toLocaleString()}원`}
         </Body>
       </CardItem>
+
+      <MemberBankAccountPanel memId={memId} initialStatus={bankStatus ?? null} />
 
       <BalanceAdjustPanel memId={memId} anchorAmt={anchorAmt} adjustments={adjustments} />
 
