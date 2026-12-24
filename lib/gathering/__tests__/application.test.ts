@@ -108,7 +108,7 @@ type Cfg = {
   /** 면제 프로젝트(evt_team_mst) 행 */
   exmEvt: Record<string, unknown> | null;
   /** 신청자의 면제 프로젝트 참가 행(evt_pb_prt_rel) */
-  pbPrt: { aprv_yn: boolean } | null;
+  pbPrt: { aprv_yn: boolean; wdrw_dt?: string | null } | null;
 };
 
 let cfg: Cfg;
@@ -283,6 +283,20 @@ describe("applyToGathering", () => {
       cd: "evt_prt",
       met: false,
       current: "입금 확인 전",
+    });
+  });
+
+  // 이탈자는 승인 행이 남아 있다(낸 돈을 합계에 남기려고). 면제는 거두되 「입금 확인 전」이라고 하면 틀린 안내다.
+  it("중도 이탈자는 면제되지 않고, 「입금 확인 전」이 아니라 「중도 이탈」로 알린다", async () => {
+    const { admin } = setup({ gthr: EXM_GTHR, attdCount: 2, pbPrt: { aprv_yn: true, wdrw_dt: "2026-12-05" } });
+    const r = await applyToGathering(admin, {
+      gthrId: "g1", memId: "mem-1", teamId: "team-1", isAdmin: false,
+    });
+    expect(r.ok === false && r.code).toBe("condition_unmet");
+    expect(r.ok === false && r.conditions?.conditions[1]).toMatchObject({
+      cd: "evt_prt",
+      met: false,
+      current: "중도 이탈",
     });
   });
 

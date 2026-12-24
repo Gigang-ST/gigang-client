@@ -28,6 +28,7 @@ import {
   loadEvtWithTeam,
   loadLinkRows,
   toPbEvent,
+  withdrawalOf,
   type PbAttdRow,
   type PbEvent,
   type PbEvtRow,
@@ -80,7 +81,11 @@ export type PbGame = {
   /** 측정 벙 연결의 wk_no — 연결 전이면 null(최종 기록 점수는 측정이 연결돼야 붙는다) */
   measureWkNo: number | null;
   groups: PbScoreGroup[];
-  /** 승인 대기자까지 전원 — 점수판엔 승인된 사람만 들어간다 */
+  /**
+   * 승인 대기자까지 전원 — 점수판엔 승인된 사람만 들어간다.
+   * **중도 이탈자는 여기 없다**(#794): 게임(팀·점수·트랙·편성)에서 통째로 빠지는 사람이라 목록에 두면
+   * 이 배열을 읽는 화면마다 따로 걸러야 하고, 하나만 빠뜨려도 이탈자가 점수판에 0점으로 남는다.
+   */
   participants: PbGameParticipant[];
   scoreboard: PbScoreboard;
 };
@@ -180,7 +185,10 @@ export function assembleGame(args: {
     recsByPrt.set(r.prt_id, m);
   }
 
+  // 이탈자는 게임에서 통째로 뺀다 — 팀 점수·전원 출석 보너스·개인 점수판·팀 인원 전부에서, 이탈 전 주차까지.
+  // 행의 grp_id·목표·기록은 건드리지 않으므로 이탈을 되돌리면 처리 전 점수판이 그대로 돌아온다.
   const participants: PbGameParticipant[] = prts
+    .filter((p) => !withdrawalOf(p))
     .map((p) => {
       const myRecs = recsByPrt.get(p.prt_id) ?? {};
       // 훈련 탭의 내 P(`pbPaceInputOf`)와 같은 입력 — 확정 여부는 따지지 않는다(점수가 아니라 훈련 편성이라서)
@@ -277,7 +285,7 @@ export async function loadPbGame(
         db
           .from("evt_pb_prt_rel")
           .select(
-            "prt_id, mem_id, join_wk_no, deposit_amt, entry_fee_dc_amt, entry_fee_amt, aprv_yn, aprv_at, trn_grp_cd, grp_id, goal_sec, mem_mst(mem_nm, avatar_url)",
+            "prt_id, mem_id, join_wk_no, deposit_amt, entry_fee_dc_amt, entry_fee_amt, aprv_yn, aprv_at, wdrw_dt, trn_grp_cd, grp_id, goal_sec, mem_mst(mem_nm, avatar_url)",
           )
           .eq("evt_id", evtId)
           .order("prt_id", { ascending: true }),
@@ -315,6 +323,7 @@ export async function loadPbGame(
       entry_fee_amt: r.entry_fee_amt,
       aprv_yn: r.aprv_yn,
       aprv_at: r.aprv_at,
+      wdrw_dt: r.wdrw_dt,
       trn_grp_cd: r.trn_grp_cd,
       grp_id: r.grp_id,
       goal_sec: r.goal_sec,

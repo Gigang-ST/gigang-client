@@ -126,12 +126,14 @@ async function findMyPbParticipation(
 
   const { data: prt, error: prtError } = await db
     .from("evt_pb_prt_rel")
-    .select("prt_id, aprv_yn, join_wk_no")
+    .select("prt_id, aprv_yn, join_wk_no, wdrw_dt")
     .eq("evt_id", evtId)
     .eq("mem_id", memId)
     .maybeSingle();
   if (prtError) return { ok: false, message: "처리에 실패했습니다" };
   if (!prt) return { ok: false, message: "참가 신청 후에 이용할 수 있어요" };
+  // 중도 이탈자(#794)는 게임에서 빠져 있다 — 화면엔 목표·기록 칸이 없지만 액션은 직접 불릴 수 있어 여기서도 막는다
+  if (prt.aprv_yn && prt.wdrw_dt) return { ok: false, message: "중도 이탈 처리된 참가자는 수정할 수 없어요" };
   return { ok: true, prtId: prt.prt_id, aprvYn: prt.aprv_yn, joinWkNo: prt.join_wk_no, sttDt: evt.stt_dt };
 }
 

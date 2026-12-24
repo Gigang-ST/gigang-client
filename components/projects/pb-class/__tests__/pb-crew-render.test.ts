@@ -60,6 +60,7 @@ function makePrt(
     entryFeeDcAmt: 0,
     aprvYn: opts.aprvYn ?? true,
     aprvAt: null,
+    withdrawal: null,
     summary: summarizeRefund({ joinWkNo, depositAmt, links: sessions, attendedGthrIds: new Set(attended), cfg: CFG }),
     attendedGthrIds: attended,
   };
@@ -72,7 +73,7 @@ function makeBoard(sessions: PbSession[], participants: PbParticipant[]): PbClas
     cfgSaved: true,
     sessions,
     participants,
-    totals: { aprvCnt: 0, pendingCnt: 0, depositSum: 0, refundSum: 0, unrefundedSum: 0, entryFeeSum: 0 },
+    totals: { aprvCnt: 0, pendingCnt: 0, wdrwCnt: 0, depositSum: 0, refundSum: 0, unrefundedSum: 0, entryFeeSum: 0 },
     sessPlans: [],
   };
 }
