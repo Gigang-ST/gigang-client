@@ -4,6 +4,7 @@ import {
   PB_CLASS_DEFAULT_CFG,
   PB_CLASS_TYPE,
   currentWeekNo,
+  isActivePrt,
   isSessHeld,
   summarizeRefund,
   weekNoOf,
@@ -11,6 +12,7 @@ import {
   type PbRefundSummary,
   type PbSessLink,
   type PbSessType,
+  type PbWithdrawal,
 } from "@/lib/pb-class";
 import { PB_TRN_KIND_CDS, type PbSessPlan, type PbTrnKindCd } from "@/lib/pb-class-plan";
 import { parseEventTime } from "@/lib/dayjs";
@@ -76,15 +78,28 @@ export type PbParticipant = {
   entryFeeDcAmt: number;
   aprvYn: boolean;
   aprvAt: string | null;
+  /**
+   * 중도 이탈(#794) — 승인된 참가자가 도중에 나갔으면 값이 있다(대기자는 늘 null).
+   * 낸 돈은 합계에 남고, 팀전·출석 분모·참가 인원에선 빠진다. 사유는 운영진 화면만 읽는다.
+   */
+  withdrawal: PbWithdrawal | null;
   summary: PbRefundSummary;
   /** 연결된 벙 중 이 사람이 참석한 벙 id — 회차 띠(`buildSessStrip`)에 그대로 넘긴다 */
   attendedGthrIds: string[];
 };
 
-/** 합계는 **승인된 참가자만** 더한다 — 입금 확인 전 신청은 아직 받은 돈이 아니다 */
+/**
+ * 합계는 **승인된 참가자만** 더한다 — 입금 확인 전 신청은 아직 받은 돈이 아니다.
+ *
+ * 중도 이탈자(#794)는 **돈에는 남고 인원에서 빠진다**: 보증금·참가비 합계엔 그대로 들어가고(이미 받은 돈),
+ * 환급은 0원이라 보증금 전액이 미환급으로 간다. `aprvCnt`는 지금 참가 중인 사람만 센다.
+ */
 export type PbTotals = {
+  /** 지금 참가 중(승인 · 이탈 아님) */
   aprvCnt: number;
   pendingCnt: number;
+  /** 중도 이탈 */
+  wdrwCnt: number;
   depositSum: number;
   refundSum: number;
   unrefundedSum: number;
@@ -159,7 +174,23 @@ export type PbPrtRow = Pick<
 > & {
   mem_nm: string;
   avatar_url: string | null;
+  /** 중도 이탈 컬럼 — 옛 호출부·픽스처가 안 넘기면 「참가 중」이다 */
+  wdrw_dt?: string | null;
+  wdrw_rsn_txt?: string | null;
+  wdrw_rfnd_yn?: boolean;
 };
+
+/**
+ * 참가 행 → 중도 이탈. **승인된 행만** 이탈로 본다 — 대기자에게 이탈일이 남아 있어도(액션이 막지만)
+ * 아직 받은 돈이 없어 「돈은 남기고 인원에서 뺀다」가 성립하지 않는다.
+ * 게임 조회(`pb-class-game.ts`)도 이 함수를 써서 두 화면의 판정이 갈리지 않는다.
+ */
+export function withdrawalOf(
+  row: Pick<PbPrtRow, "aprv_yn" | "wdrw_dt" | "wdrw_rsn_txt" | "wdrw_rfnd_yn">,
+): PbWithdrawal | null {
+  if (!row.aprv_yn || !row.wdrw_dt) return null;
+  return { dt: row.wdrw_dt, rsnTxt: row.wdrw_rsn_txt ?? null, refundByAttd: row.wdrw_rfnd_yn === true };
+}
 export type PbAttdRow = { gthr_id: string; mem_id: string };
 export type PbSessPlanRow = Pick<
   Tables<"evt_pb_sess_plan">,
@@ -221,6 +252,7 @@ function toParticipant(
   attended: ReadonlySet<string>,
   cfg: PbClassCfg,
 ): PbParticipant {
+  const withdrawal = withdrawalOf(row);
   return {
     prtId: row.prt_id,
     memId: row.mem_id,
@@ -232,6 +264,7 @@ function toParticipant(
     entryFeeDcAmt: row.entry_fee_dc_amt,
     aprvYn: row.aprv_yn,
     aprvAt: row.aprv_at,
+    withdrawal,
     // 입금 대기자도 같은 함수로 요약한다 — 승인되면 숫자가 바뀌지 않고 그대로 확정된다
     summary: summarizeRefund({
       joinWkNo: row.join_wk_no,
@@ -239,6 +272,7 @@ function toParticipant(
       links: sessions,
       attendedGthrIds: attended,
       cfg,
+      withdrawal,
     }),
     attendedGthrIds: sessions.filter((s) => attended.has(s.gthrId)).map((s) => s.gthrId),
   };
@@ -257,9 +291,10 @@ function groupAttended(rows: readonly PbAttdRow[]): Map<string, Set<string>> {
 
 const EMPTY_SET: ReadonlySet<string> = new Set<string>();
 
-/** 입금 대기 먼저(운영진이 처리할 일), 그 안에서 이름순(한글) */
+/** 입금 대기 먼저(운영진이 처리할 일) → 참가 중 → 이탈, 그 안에서 이름순(한글) */
 function compareParticipants(a: PbParticipant, b: PbParticipant): number {
   if (a.aprvYn !== b.aprvYn) return a.aprvYn ? 1 : -1;
+  if (!!a.withdrawal !== !!b.withdrawal) return a.withdrawal ? 1 : -1;
   return a.memNm.localeCompare(b.memNm, "ko");
 }
 
@@ -287,16 +322,20 @@ export function assembleBoard(args: {
     .map((p) => toParticipant(p, sessions, attendedByMem.get(p.mem_id) ?? EMPTY_SET, cfg))
     .sort(compareParticipants);
 
-  // 벙별 참석 인원 = 승인된 참가자 중 그 회차 이전에 합류한 사람의 참석.
+  // 벙별 참석 인원 = **참가 중인**(승인 · 이탈 아님) 사람 중 그 회차 이전에 합류한 사람의 참석.
   // 합류 전 주차의 참석은 환급에도 점수에도 안 세므로(#577 리뷰 6번) 이 숫자도 같은 기준을 따른다.
+  // 이탈자는 이탈 전 회차까지 통째로 뺀다(#794) — 분모(참가 인원)에서 빠진 사람이 분자에만 남으면 안 된다.
   const approved = participants.filter((p) => p.aprvYn);
+  const active = approved.filter(isActivePrt);
   for (const s of sessions) {
-    s.attdCnt = approved.filter((p) => p.joinWkNo <= s.wkNo && p.attendedGthrIds.includes(s.gthrId)).length;
+    s.attdCnt = active.filter((p) => p.joinWkNo <= s.wkNo && p.attendedGthrIds.includes(s.gthrId)).length;
   }
 
+  // 돈은 이탈자까지 포함한 승인 전원으로 더한다 — 이탈자의 환급은 요약에서 이미 0원(전액 미환급)이다
   const totals: PbTotals = {
-    aprvCnt: approved.length,
+    aprvCnt: active.length,
     pendingCnt: participants.length - approved.length,
+    wdrwCnt: approved.length - active.length,
     depositSum: approved.reduce((n, p) => n + p.depositAmt, 0),
     refundSum: approved.reduce((n, p) => n + p.summary.refund, 0),
     unrefundedSum: approved.reduce((n, p) => n + p.summary.unrefunded, 0),
@@ -434,8 +473,11 @@ function toPrtRow(r: {
   entry_fee_amt: number;
   aprv_yn: boolean;
   aprv_at: string | null;
+  wdrw_dt: string | null;
+  wdrw_rsn_txt: string | null;
+  wdrw_rfnd_yn: boolean;
   mem_mst: { mem_nm: string; avatar_url: string | null } | { mem_nm: string; avatar_url: string | null }[] | null;
-}): PbPrtRow {
+}, opts: { keepWdrwRsn?: boolean } = {}): PbPrtRow {
   const m = first(r.mem_mst);
   return {
     prt_id: r.prt_id,
@@ -446,13 +488,18 @@ function toPrtRow(r: {
     entry_fee_amt: r.entry_fee_amt,
     aprv_yn: r.aprv_yn,
     aprv_at: r.aprv_at,
+    wdrw_dt: r.wdrw_dt,
+    // 이탈 사유는 운영진이 적은 메모라 관리자 보드에만 싣는다 — 회원 화면으로 가는 보드(정산 합계·누적 출석)에
+    // 실으면 클라이언트 컴포넌트 props 를 타고 남의 사유가 브라우저까지 내려갈 수 있다
+    wdrw_rsn_txt: opts.keepWdrwRsn ? r.wdrw_rsn_txt : null,
+    wdrw_rfnd_yn: r.wdrw_rfnd_yn,
     mem_nm: m?.mem_nm ?? "(알 수 없음)",
     avatar_url: m?.avatar_url ?? null,
   };
 }
 
 const PRT_SELECT =
-  "prt_id, mem_id, join_wk_no, deposit_amt, entry_fee_dc_amt, entry_fee_amt, aprv_yn, aprv_at, mem_mst(mem_nm, avatar_url)";
+  "prt_id, mem_id, join_wk_no, deposit_amt, entry_fee_dc_amt, entry_fee_amt, aprv_yn, aprv_at, wdrw_dt, wdrw_rsn_txt, wdrw_rfnd_yn, mem_mst(mem_nm, avatar_url)";
 
 /**
  * 연결된 벙들의 참석 행.
@@ -545,7 +592,7 @@ export async function loadPbClassBoard(
   db: Db,
   evtId: string,
   nowIso: string,
-  opts: { teamId?: string } = {},
+  opts: { teamId?: string; /** 이탈 사유까지 싣는다 — 관리자 화면만 켠다 */ withWdrwRsn?: boolean } = {},
 ): Promise<PbClassBoard | null> {
   const evt = await loadEvt(db, evtId, opts.teamId);
   if (!evt) return null;
@@ -559,7 +606,7 @@ export async function loadPbClassBoard(
     ),
     loadSessPlanRows(db, evtId),
   ]);
-  const prts = prtData.map(toPrtRow);
+  const prts = prtData.map((r) => toPrtRow(r, { keepWdrwRsn: opts.withWdrwRsn }));
   const attds = await loadAttdRows(db, links.map((l) => l.gthr_id));
 
   return assembleBoard({ evt, cfgRow, links, prts, attds, planRows, nowIso });

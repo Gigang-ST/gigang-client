@@ -34,15 +34,23 @@ export async function guardParticipant(
   db: Db,
   prtId: string,
   teamId: string,
-): Promise<{ prt_id: string; evt_id: string } | null> {
+): Promise<{ prt_id: string; evt_id: string; aprv_yn: boolean; wdrw_dt: string | null; stt_dt: string } | null> {
   const { data } = await db
     .from("evt_pb_prt_rel")
-    .select("prt_id, evt_id, evt_team_mst!inner(team_id, evt_type_cd)")
+    .select("prt_id, evt_id, aprv_yn, wdrw_dt, evt_team_mst!inner(team_id, evt_type_cd, stt_dt)")
     .eq("prt_id", prtId)
     .eq("evt_team_mst.team_id", teamId)
     .eq("evt_team_mst.evt_type_cd", PB_CLASS_TYPE)
     .maybeSingle();
-  return data ? { prt_id: data.prt_id, evt_id: data.evt_id } : null;
+  if (!data) return null;
+  const evt = Array.isArray(data.evt_team_mst) ? data.evt_team_mst[0] : data.evt_team_mst;
+  return {
+    prt_id: data.prt_id,
+    evt_id: data.evt_id,
+    aprv_yn: data.aprv_yn,
+    wdrw_dt: data.wdrw_dt,
+    stt_dt: evt?.stt_dt ?? "",
+  };
 }
 
 /** grp_id 로 지정되는 액션용 — 게임팀이 요청 팀의 PB_CLASS 프로젝트 소속인지 확인 */

@@ -18,6 +18,7 @@ import {
   pbRecSecSchema,
   pbRecTypeSchema,
   pbRuleSchema,
+  pbWithdrawSchema,
   pbSessNoSchema,
   pbSessPlanSchema,
 } from "@/lib/validations/pb-class";
@@ -235,5 +236,23 @@ describe("팀·일괄 입력", () => {
         { prtId: UUID_B, recTypeCd: "BASE_5K", recSec: 3000 },
       ]).success,
     ).toBe(true);
+  });
+});
+
+describe("pbWithdrawSchema — 중도 이탈(#794)", () => {
+  it("이탈일만 있으면 된다 — 사유는 선택이고 빈 문자열은 null 로 접는다", () => {
+    expect(pbWithdrawSchema.parse({ wdrwDt: "2026-12-02" })).toEqual({ wdrwDt: "2026-12-02" });
+    expect(pbWithdrawSchema.parse({ wdrwDt: "2026-12-02", rsnTxt: "  ", refundByAttd: true })).toEqual({
+      wdrwDt: "2026-12-02",
+      rsnTxt: null,
+      refundByAttd: true,
+    });
+  });
+
+  it("날짜 형식이 아니거나 사유가 200자를 넘으면 거절한다(DB CHECK 와 같은 상한)", () => {
+    expect(pbWithdrawSchema.safeParse({ wdrwDt: "" }).success).toBe(false);
+    expect(pbWithdrawSchema.safeParse({ wdrwDt: "2026-12-02T00:00:00Z" }).success).toBe(false);
+    expect(pbWithdrawSchema.safeParse({ wdrwDt: "2026-12-02", rsnTxt: "가".repeat(201) }).success).toBe(false);
+    expect(pbWithdrawSchema.safeParse({ wdrwDt: "2026-12-02", rsnTxt: "가".repeat(200) }).success).toBe(true);
   });
 });

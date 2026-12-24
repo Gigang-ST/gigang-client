@@ -12,6 +12,7 @@ import {
   pbEndDtFor,
   weekStartDt,
   wkLabel,
+  isActivePrt,
   isSessHeld,
   isLateJoin,
   refundAmt,
@@ -177,6 +178,36 @@ describe("summarizeRefund", () => {
       cfg: CFG,
     });
     expect(s).toMatchObject({ late: true, attdCnt: 2, required: null, toFull: null, refund: 0, unrefunded: 0 });
+  });
+
+  it("중도 이탈(#794): 출석이 있어도 환급 0원 · 보증금 전액 미환급. 예외를 켜면 출석만큼", () => {
+    const args = {
+      joinWkNo: 1,
+      depositAmt: 30_000,
+      links: LINKS,
+      attendedGthrIds: new Set(["t1", "t2", "t3", "t4"]),
+      cfg: CFG,
+    };
+    const wd = { dt: "2026-12-02", rsnTxt: null };
+    expect(summarizeRefund({ ...args, withdrawal: { ...wd, refundByAttd: false } })).toMatchObject({
+      attdCnt: 4,
+      refund: 0,
+      unrefunded: 30_000,
+    });
+    expect(summarizeRefund({ ...args, withdrawal: { ...wd, refundByAttd: true } })).toMatchObject({
+      refund: 13_333,
+      unrefunded: 16_667,
+    });
+    // 되돌리면(null) 일반 계산 그대로
+    expect(summarizeRefund({ ...args, withdrawal: null })).toEqual(summarizeRefund(args));
+  });
+
+  it("isActivePrt: 승인됐고 이탈하지 않은 사람만 참가 중이다", () => {
+    const wd = { dt: "2026-12-02", rsnTxt: null, refundByAttd: false };
+    expect(isActivePrt({ aprvYn: true })).toBe(true);
+    expect(isActivePrt({ aprvYn: true, withdrawal: null })).toBe(true);
+    expect(isActivePrt({ aprvYn: true, withdrawal: wd })).toBe(false);
+    expect(isActivePrt({ aprvYn: false })).toBe(false);
   });
 });
 

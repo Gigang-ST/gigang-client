@@ -280,6 +280,7 @@ describe("assembleBoard", () => {
     expect(board.totals).toEqual({
       aprvCnt: 3,
       pendingCnt: 1,
+      wdrwCnt: 0,
       depositSum: 60_000,
       refundSum: 6_666 + 3_750,
       unrefundedSum: 23_334 + 26_250,
@@ -371,6 +372,7 @@ describe("assembleBoard", () => {
     expect(empty.totals).toEqual({
       aprvCnt: 0,
       pendingCnt: 0,
+      wdrwCnt: 0,
       depositSum: 0,
       refundSum: 0,
       unrefundedSum: 0,
@@ -432,5 +434,84 @@ describe("assembleMyPbClass", () => {
     const my = assembleMyPbClass({ evt: EVT, cfgRow: null, links: LINKS, myPrt: null, myAttds: [], nowIso: NOW });
     expect(my.mlgAlumni).toBe(false);
     expect(my.sessPlans).toEqual([]);
+  });
+});
+
+describe("assembleBoard — 중도 이탈(#794)", () => {
+  const WDRW = { wdrw_dt: "2026-11-12", wdrw_rsn_txt: "개인 사정", wdrw_rfnd_yn: false };
+  const args = (bExtra: Partial<PbPrtRow>) => ({
+    evt: EVT,
+    cfgRow: null,
+    links: LINKS,
+    prts: [prt("a", "가나"), prt("b", "나다", bExtra), prt("c", "다라", { aprv_yn: false, aprv_at: null })],
+    // a·b 둘 다 열린 두 회차(W1·W2)에 나왔다
+    attds: [...attd("a", "t1", "t2"), ...attd("b", "t1", "t2")],
+    nowIso: NOW,
+  });
+  const before = assembleBoard(args({}));
+  const after = assembleBoard(args(WDRW));
+
+  it("이탈 처리해도 보증금·참가비 합계는 변하지 않는다", () => {
+    expect(after.totals.depositSum).toBe(before.totals.depositSum);
+    expect(after.totals.entryFeeSum).toBe(before.totals.entryFeeSum);
+    expect(after.totals.depositSum).toBe(60_000);
+    expect(after.totals.entryFeeSum).toBe(20_000);
+  });
+
+  it("이탈자의 환급 예정액은 0원이고 보증금 전액이 미환급에 들어간다", () => {
+    const b = after.participants.find((p) => p.memId === "b")!;
+    expect(b.withdrawal).toEqual({ dt: "2026-11-12", rsnTxt: "개인 사정", refundByAttd: false });
+    expect(b.summary.refund).toBe(0);
+    expect(b.summary.unrefunded).toBe(30_000);
+    // 출석 2회분(각 30,000 × 2 ÷ 9 = 6,666)이 환급에서 미환급으로 옮겨 간다 — 둘의 합(= 보증금 합계)은 그대로
+    expect(before.totals.refundSum - after.totals.refundSum).toBe(6_666);
+    expect(after.totals.unrefundedSum - before.totals.unrefundedSum).toBe(6_666);
+    expect(after.totals.refundSum + after.totals.unrefundedSum).toBe(after.totals.depositSum);
+  });
+
+  it("참가 인원·회차 참석 인원에서 빠지고 이탈로 따로 센다", () => {
+    expect(before.totals).toMatchObject({ aprvCnt: 2, pendingCnt: 1, wdrwCnt: 0 });
+    expect(after.totals).toMatchObject({ aprvCnt: 1, pendingCnt: 1, wdrwCnt: 1 });
+    // 이탈 전 회차(W1)까지 통째로 뺀다
+    expect(before.sessions.find((s) => s.gthrId === "t1")!.attdCnt).toBe(2);
+    expect(after.sessions.find((s) => s.gthrId === "t1")!.attdCnt).toBe(1);
+  });
+
+  it("「출석만큼 환급」 예외를 켜면 환급은 일반 참가자와 같고 인원에서만 빠진다", () => {
+    const ex = assembleBoard(args({ ...WDRW, wdrw_rfnd_yn: true }));
+    expect(ex.participants.find((p) => p.memId === "b")!.summary.refund).toBe(6_666);
+    expect(ex.totals.refundSum).toBe(before.totals.refundSum);
+    expect(ex.totals.unrefundedSum).toBe(before.totals.unrefundedSum);
+    expect(ex.totals).toMatchObject({ aprvCnt: 1, wdrwCnt: 1 });
+  });
+
+  it("되돌리면(이탈 컬럼을 비우면) 처리 전 값으로 돌아온다", () => {
+    const restored = assembleBoard(args({ wdrw_dt: null, wdrw_rsn_txt: null, wdrw_rfnd_yn: false }));
+    expect(restored.totals).toEqual(before.totals);
+    expect(restored.participants).toEqual(before.participants);
+  });
+
+  it("대기자에게 이탈일이 남아 있어도 이탈로 보지 않는다(받은 돈이 없다)", () => {
+    const b = assembleBoard(args({ ...WDRW, aprv_yn: false, aprv_at: null }));
+    expect(b.totals).toMatchObject({ aprvCnt: 1, pendingCnt: 2, wdrwCnt: 0, depositSum: 30_000 });
+    expect(b.participants.find((p) => p.memId === "b")!.withdrawal).toBeNull();
+  });
+
+  it("명단은 대기 → 참가 중 → 이탈 순이다", () => {
+    const b = assembleBoard({ ...args({}), prts: [prt("a", "가나", WDRW), prt("b", "나다"), prt("c", "다라", { aprv_yn: false, aprv_at: null })] });
+    expect(b.participants.map((p) => p.memId)).toEqual(["c", "b", "a"]);
+  });
+
+  it("회원 화면: 이탈한 본인은 withdrawal 이 서고 환급 0원이다", () => {
+    const my = assembleMyPbClass({
+      evt: EVT,
+      cfgRow: null,
+      links: LINKS,
+      myPrt: prt("b", "나다", WDRW),
+      myAttds: attd("b", "t1", "t2"),
+      nowIso: NOW,
+    });
+    expect(my.me?.withdrawal?.dt).toBe("2026-11-12");
+    expect(my.me?.summary.refund).toBe(0);
   });
 });

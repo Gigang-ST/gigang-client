@@ -237,7 +237,7 @@ async function loadExemptionStatus(
       .maybeSingle(),
     admin
       .from("evt_pb_prt_rel")
-      .select("aprv_yn")
+      .select("aprv_yn, wdrw_dt")
       .eq("evt_id", evtId)
       .eq("mem_id", memId)
       .maybeSingle(),
@@ -250,8 +250,9 @@ async function loadExemptionStatus(
   const e = evt as { evt_nm: string; team_id: string; evt_type_cd: string } | null;
   if (!e || e.team_id !== teamId || e.evt_type_cd !== EXEMPTION_EVT_TYPE) return null;
 
-  const p = prt as { aprv_yn: boolean } | null;
-  return { evtNm: e.evt_nm, joined: !!p, approved: p?.aprv_yn === true };
+  // 중도 이탈자(#794)는 승인 행이 남아 있어도(낸 돈을 합계에 남기려고) 더는 참가자가 아니다 — 면제를 거둔다
+  const p = prt as { aprv_yn: boolean; wdrw_dt: string | null } | null;
+  return { evtNm: e.evt_nm, joined: !!p, approved: p?.aprv_yn === true && !p.wdrw_dt };
 }
 
 /**

@@ -5,7 +5,8 @@ import { useEffect, useMemo, useState } from "react";
 import { ChevronsUpDown, Plus } from "lucide-react";
 
 import { createClient } from "@/lib/supabase/client";
-import { feesForJoinWeek, requiredAttdCnt, wkLabel, type PbClassCfg } from "@/lib/pb-class";
+import { todayKST } from "@/lib/dayjs";
+import { feesForJoinWeek, refundAmt, requiredAttdCnt, wkLabel, type PbClassCfg } from "@/lib/pb-class";
 import type { PbParticipant } from "@/lib/queries/pb-class";
 
 import { Avatar } from "@/components/common/avatar";
@@ -184,6 +185,147 @@ export function PbParticipantEditDialog({
             key={participant.prtId}
             participant={participant}
             cfg={cfg}
+            busy={busy}
+            onSubmit={(values) => onSubmit(participant.prtId, values)}
+          />
+        )}
+      </ResponsiveDrawerContent>
+    </ResponsiveDrawer>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* 중도 이탈                                                            */
+/* ------------------------------------------------------------------ */
+
+export type PbParticipantWithdrawValues = { wdrwDt: string; rsnTxt: string; refundByAttd: boolean };
+
+function WithdrawForm({
+  participant,
+  evtSttDt,
+  busy,
+  onSubmit,
+}: {
+  participant: PbParticipant;
+  evtSttDt: string;
+  busy: boolean;
+  onSubmit: (values: PbParticipantWithdrawValues) => void;
+}) {
+  const prev = participant.withdrawal;
+  const today = todayKST();
+  const [wdrwDt, setWdrwDt] = useState(prev?.dt ?? today);
+  const [rsnTxt, setRsnTxt] = useState(prev?.rsnTxt ?? "");
+  const [refundByAttd, setRefundByAttd] = useState(prev?.refundByAttd ?? false);
+
+  // 「출석만큼」의 금액은 일반 참가자와 같은 계산이다 — 저장 전에 두 선택지의 결과를 숫자로 보여 준다
+  const { summary, depositAmt } = participant;
+  const byAttd = refundAmt(depositAmt, summary.attdCnt, summary.required);
+  const refund = refundByAttd ? byAttd : 0;
+  const valid = /^\d{4}-\d{2}-\d{2}$/.test(wdrwDt) && wdrwDt <= today && wdrwDt >= evtSttDt && rsnTxt.trim().length <= 200;
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4 pt-4">
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="pb-wdrw-dt" className="text-sm font-medium text-foreground">
+            이탈일
+          </label>
+          <Input
+            id="pb-wdrw-dt"
+            type="date"
+            min={evtSttDt}
+            max={today}
+            value={wdrwDt}
+            onChange={(e) => setWdrwDt(e.target.value)}
+            className="h-12 rounded-xl border-[1.5px] text-[15px]"
+          />
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="pb-wdrw-rsn" className="text-sm font-medium text-foreground">
+            사유 <span className="font-normal text-muted-foreground">(선택)</span>
+          </label>
+          <Input
+            id="pb-wdrw-rsn"
+            value={rsnTxt}
+            maxLength={200}
+            onChange={(e) => setRsnTxt(e.target.value)}
+            placeholder="운영진만 보는 메모예요"
+            className="h-12 rounded-xl border-[1.5px] text-[15px]"
+          />
+        </div>
+
+        {depositAmt > 0 && (
+          <label className="flex min-h-11 cursor-pointer items-center gap-3">
+            <input
+              type="checkbox"
+              checked={refundByAttd}
+              onChange={(e) => setRefundByAttd(e.target.checked)}
+              className="size-5 shrink-0 accent-primary"
+            />
+            <span className="text-sm font-medium text-foreground">
+              출석만큼 환급 (예외) — {byAttd.toLocaleString()}원
+            </span>
+          </label>
+        )}
+
+        <Caption className="break-keep leading-relaxed">
+          낸 보증금·참가비는 합계에 그대로 남아요. 팀 점수·전원 출석 보너스·개인 점수판·참가 인원에서는 이탈 전
+          주차까지 모두 빠져요.
+          {depositAmt > 0 &&
+            ` 환급 ${refund.toLocaleString()}원 · 미환급 ${(depositAmt - refund).toLocaleString()}원으로 잡혀요.`}{" "}
+          언제든 되돌릴 수 있어요.
+        </Caption>
+      </div>
+      <div className="shrink-0 border-t border-border p-4">
+        <Button
+          disabled={!valid || busy}
+          onClick={() => onSubmit({ wdrwDt, rsnTxt, refundByAttd: depositAmt > 0 && refundByAttd })}
+          className="h-[52px] w-full rounded-xl text-base font-semibold"
+        >
+          {busy ? "처리 중..." : prev ? "저장" : "중도 이탈 처리"}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * 중도 이탈 처리·수정(#794) — 이탈일·사유(선택)·출석만큼 환급(예외).
+ * 이미 이탈한 사람을 열면 저장된 값이 채워져 있어 같은 판으로 고친다(§고치는 자리는 하나).
+ */
+export function PbParticipantWithdrawDialog({
+  open,
+  onOpenChange,
+  participant,
+  evtSttDt,
+  busy,
+  onSubmit,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  participant: PbParticipant | null;
+  evtSttDt: string;
+  busy: boolean;
+  onSubmit: (prtId: string, values: PbParticipantWithdrawValues) => void;
+}) {
+  return (
+    <ResponsiveDrawer open={open} onOpenChange={onOpenChange}>
+      <ResponsiveDrawerContent
+        dialogClassName="max-w-md max-h-[85dvh] flex flex-col gap-0 p-0 overflow-hidden"
+        drawerClassName="max-h-[85dvh]"
+      >
+        <ResponsiveDrawerHeader className="shrink-0 border-b border-border px-4 py-4 text-left">
+          <ResponsiveDrawerTitle>{participant?.memNm ?? "참가자"} 중도 이탈</ResponsiveDrawerTitle>
+          <ResponsiveDrawerDescription>
+            클래스 도중에 모임을 나간 참가자예요. 승인 취소·삭제와 달리 낸 돈은 합계에 남아요.
+          </ResponsiveDrawerDescription>
+        </ResponsiveDrawerHeader>
+        {participant && (
+          <WithdrawForm
+            key={`${participant.prtId}:${open}`}
+            participant={participant}
+            evtSttDt={evtSttDt}
             busy={busy}
             onSubmit={(values) => onSubmit(participant.prtId, values)}
           />

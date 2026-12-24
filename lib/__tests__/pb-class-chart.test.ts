@@ -73,6 +73,7 @@ function makePrt(
     entryFeeDcAmt: 0,
     aprvYn: opts.aprvYn ?? true,
     aprvAt: null,
+    withdrawal: null,
     summary: summarizeRefund({ joinWkNo, depositAmt, links: sessions, attendedGthrIds: new Set(attended), cfg: CFG }),
     attendedGthrIds: sessions.filter((s) => attended.includes(s.gthrId)).map((s) => s.gthrId),
   };

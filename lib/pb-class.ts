@@ -149,6 +149,26 @@ export type PbRefundSummary = {
   unrefunded: number;
 };
 
+/**
+ * 중도 이탈(#794) — 승인된 참가자가 클래스 도중에 모임을 나간 상태.
+ *
+ * 낸 보증금·참가비는 합계에 그대로 남기고(이미 받은 돈이다) 팀전·출석 분모에서만 뺀다.
+ * 환급은 기본 0원(보증금 전액 미환급)이고, 운영진이 예외로 `refundByAttd`를 켜면 출석만큼 돌려준다.
+ */
+export type PbWithdrawal = {
+  /** 이탈일(KST, YYYY-MM-DD) */
+  dt: string;
+  /** 사유(선택) — 운영진 메모. 조회 코어가 관리자 보드에만 싣는다(회원 화면으로 가는 보드에선 null) */
+  rsnTxt: string | null;
+  /** 출석만큼 환급(예외). false 면 환급 0원 */
+  refundByAttd: boolean;
+};
+
+/** 지금 참가 중인가 = 승인됐고 이탈하지 않았다. 팀전·출석 분모·명단은 전부 이 판정을 쓴다 */
+export function isActivePrt(p: { aprvYn: boolean; withdrawal?: PbWithdrawal | null }): boolean {
+  return p.aprvYn && !p.withdrawal;
+}
+
 /** 한 참가자의 출석·환급 요약 — 회원 화면과 관리자 표가 같은 값을 보게 한 곳에서 낸다 */
 export function summarizeRefund(args: {
   joinWkNo: number;
@@ -156,12 +176,16 @@ export function summarizeRefund(args: {
   links: readonly PbSessLink[];
   attendedGthrIds: ReadonlySet<string>;
   cfg: PbClassCfg;
+  /** 중도 이탈 — 있으면 환급 0원(전액 미환급). `refundByAttd`면 아래 일반 계산 그대로 */
+  withdrawal?: PbWithdrawal | null;
 }): PbRefundSummary {
-  const { joinWkNo, depositAmt, links, attendedGthrIds, cfg } = args;
+  const { joinWkNo, depositAmt, links, attendedGthrIds, cfg, withdrawal } = args;
   const late = isLateJoin(joinWkNo, cfg);
   const attdCnt = countAttd(links, attendedGthrIds, joinWkNo);
   const required = requiredAttdCnt(joinWkNo, cfg);
-  const refund = refundAmt(depositAmt, attdCnt, required);
+  // 이탈자는 출석이 있어도 돌려주지 않는다 — 보증금은 「끝까지 나오겠다」는 약속이라서(#794).
+  // 미환급은 아래에서 `보증금 − 환급`으로 나오므로 보증금 전액이 저절로 회식비·운영비 풀에 들어간다.
+  const refund = withdrawal && !withdrawal.refundByAttd ? 0 : refundAmt(depositAmt, attdCnt, required);
   return {
     joinWkNo,
     late,

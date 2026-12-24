@@ -1,6 +1,7 @@
 import { Suspense, cache } from "react";
 
 import { nowKST } from "@/lib/dayjs";
+import { isActivePrt } from "@/lib/pb-class";
 import { getTeamCopy } from "@/lib/queries/team-copy";
 import { PB_PHOTOS_COPY_KEYS, pickTeamCopy } from "@/lib/team-copy";
 import { buildPbCrewAttd, buildPbTeamSeries } from "@/lib/pb-class-chart";
@@ -33,6 +34,7 @@ import { PbSessionStrip } from "./pb-session-strip";
 import { PbSettlement } from "./pb-settlement";
 import { PbTeams } from "./pb-teams";
 import { PbTraining, pbPaceInputOf } from "./pb-training";
+import { PbWithdrawnCard } from "./pb-withdrawn-card";
 import { PbViewTabs, pbGuideTop, resolvePbView } from "./pb-view-tabs";
 
 /**
@@ -228,7 +230,9 @@ export async function PbClassView({ event, teamId, view, readOnly = false, isIna
   }
 
   const { evt, cfg, sessions, me } = data;
-  const approved = me?.aprvYn === true;
+  // 중도 이탈자(#794)는 승인 행이 남아 있어도(낸 돈을 합계에 남기려고) 지금 참가자가 아니다 — 구경꾼과 같은 탭을 보고,
+  // 안내 탭 맨 위에서 이탈 상태를 듣는다. 게임 조회(`game.participants`)에도 없어 `gameMe`는 null 이다.
+  const approved = !!me && isActivePrt(me);
   const { tabs, active } = resolvePbView(view, approved);
   const phase = pbPhaseOf(evt, cfg, nowIso);
   const gameMe = game?.participants.find((p) => p.memId === member.id) ?? null;
@@ -317,12 +321,14 @@ export async function PbClassView({ event, teamId, view, readOnly = false, isIna
             />
           )}
           {pbGuideTop(readOnly, me) === "pending" && me && <PbPendingCard me={me} account={account} />}
+          {pbGuideTop(readOnly, me) === "withdrawn" && me && <PbWithdrawnCard me={me} />}
           <PbGuide
             evt={evt}
             cfg={cfg}
             rule={game?.rule ?? null}
             mlgAlumni={data.mlgAlumni ?? false}
-            me={me}
+            // 이탈자에겐 「내 출석이면 얼마」 예시를 세우지 않는다 — 환급이 0원인 사람에게 틀린 숫자가 된다
+            me={me?.withdrawal ? null : me}
             trnGrpCd={trnGrpCd}
           />
         </>

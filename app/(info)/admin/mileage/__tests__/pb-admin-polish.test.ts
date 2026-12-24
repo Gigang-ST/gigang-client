@@ -112,7 +112,7 @@ function makeBoard(over: Partial<PbClassBoard> = {}): PbClassBoard {
     cfgSaved: true,
     sessions: [],
     participants: [],
-    totals: { aprvCnt: 0, pendingCnt: 0, depositSum: 0, refundSum: 0, unrefundedSum: 0, entryFeeSum: 0 },
+    totals: { aprvCnt: 0, pendingCnt: 0, wdrwCnt: 0, depositSum: 0, refundSum: 0, unrefundedSum: 0, entryFeeSum: 0 },
     sessPlans: [],
     ...over,
   };

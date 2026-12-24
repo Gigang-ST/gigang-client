@@ -2,17 +2,19 @@
 
 import { useMemo, useState } from "react";
 
-import { Check, HandCoins, Pencil, Trash2, Undo2, UserPlus } from "lucide-react";
+import { Check, HandCoins, LogOut, Pencil, Trash2, Undo2, UserPlus } from "lucide-react";
 
 import {
   addPbParticipant,
   approvePbParticipant,
   deletePbParticipant,
+  restorePbParticipant,
   revokePbApproval,
   updatePbParticipant,
+  withdrawPbParticipant,
 } from "@/app/actions/admin/manage-pb-class";
 import { currentWeekNo, wkLabel } from "@/lib/pb-class";
-import { nowKST } from "@/lib/dayjs";
+import { nowKST, parseEventTime } from "@/lib/dayjs";
 import type { PbParticipant } from "@/lib/queries/pb-class";
 
 import { Avatar } from "@/components/common/avatar";
@@ -28,11 +30,23 @@ import { Skeleton } from "@/components/ui/skeleton";
 import {
   PbParticipantAddDialog,
   PbParticipantEditDialog,
+  PbParticipantWithdrawDialog,
   type PbParticipantEditValues,
+  type PbParticipantWithdrawValues,
 } from "./pb-participant-dialogs";
 import { usePbBoard } from "./use-pb-board";
 
-type Tab = "pending" | "approved";
+type Tab = "pending" | "approved" | "withdrawn";
+
+/** 탭별 명단 — 승인은 「지금 참가 중」만, 이탈은 따로 모은다(#794). 대기자는 이탈이 없다 */
+const inTab = (p: PbParticipant, tab: Tab) =>
+  tab === "pending" ? !p.aprvYn : tab === "withdrawn" ? p.aprvYn && !!p.withdrawal : p.aprvYn && !p.withdrawal;
+
+const EMPTY_TXT: Record<Tab, string> = {
+  pending: "승인 대기 중인 참가자가 없습니다",
+  approved: "승인된 참가자가 없습니다",
+  withdrawn: "중도 이탈한 참가자가 없습니다",
+};
 
 const wonText = (n: number) => `${n.toLocaleString()}원`;
 
@@ -53,6 +67,8 @@ export function PbParticipantsTab({ evtId, teamId }: { evtId: string; teamId: st
   const [editOpen, setEditOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<PbParticipant | null>(null);
   const [addOpen, setAddOpen] = useState(false);
+  const [wdrwOpen, setWdrwOpen] = useState(false);
+  const [wdrwTarget, setWdrwTarget] = useState<PbParticipant | null>(null);
 
   const participants = board?.participants;
   const excludeMemIds = useMemo(
@@ -88,7 +104,7 @@ export function PbParticipantsTab({ evtId, teamId }: { evtId: string; teamId: st
   }
 
   const { cfg, totals } = board;
-  const list = board.participants.filter((p) => (tab === "pending" ? !p.aprvYn : p.aprvYn));
+  const list = board.participants.filter((p) => inTab(p, tab));
   const locked = busyKey !== null;
 
   const handleApprove = (p: PbParticipant) => {
@@ -103,11 +119,28 @@ export function PbParticipantsTab({ evtId, teamId }: { evtId: string; teamId: st
 
   const handleDelete = (p: PbParticipant) => {
     const name = p.memNm ?? "이름 없음";
-    const msg = p.aprvYn
+    const msg = p.withdrawal
+      ? `${name}님의 참가를 삭제할까요?\n낸 보증금·참가비도 합계에서 빠져요.`
+      : p.aprvYn
       ? `${name}님의 참가를 삭제할까요?\n출석·환급 집계에서도 빠져요.`
       : `${name}님의 참가 신청을 삭제할까요?`;
     if (!confirm(msg)) return;
     void run(`delete:${p.prtId}`, () => deletePbParticipant(p.prtId), "삭제했어요");
+  };
+
+  const openWithdraw = (p: PbParticipant) => {
+    setWdrwTarget(p);
+    setWdrwOpen(true);
+  };
+
+  const handleWithdrawSubmit = async (prtId: string, values: PbParticipantWithdrawValues) => {
+    const ok = await run(`wdrw:${prtId}`, () => withdrawPbParticipant(prtId, values), "중도 이탈로 처리했어요");
+    if (ok) setWdrwOpen(false);
+  };
+
+  const handleRestore = (p: PbParticipant) => {
+    if (!confirm(`${p.memNm ?? "이름 없음"}님의 중도 이탈을 되돌릴까요?\n팀·점수·환급이 처리 전으로 돌아와요.`)) return;
+    void run(`restore:${p.prtId}`, () => restorePbParticipant(p.prtId), "이탈을 되돌렸어요");
   };
 
   const openEdit = (p: PbParticipant) => {
@@ -132,7 +165,11 @@ export function PbParticipantsTab({ evtId, teamId }: { evtId: string; teamId: st
         <StatCard
           value={`${totals.aprvCnt}명`}
           valueClassName="text-xl"
-          label={`참가 (대기 ${totals.pendingCnt}명)`}
+          label={
+            totals.wdrwCnt > 0
+              ? `참가 (대기 ${totals.pendingCnt}명 · 이탈 ${totals.wdrwCnt}명)`
+              : `참가 (대기 ${totals.pendingCnt}명)`
+          }
         />
         <StatCard value={wonText(totals.depositSum)} valueClassName="text-xl" label="보증금 합계" />
         <StatCard value={wonText(totals.refundSum)} valueClassName="text-xl" label="환급 예정" />
@@ -158,6 +195,7 @@ export function PbParticipantsTab({ evtId, teamId }: { evtId: string; teamId: st
         segments={[
           { value: "pending", label: `대기 ${totals.pendingCnt}` },
           { value: "approved", label: `승인 ${totals.aprvCnt}` },
+          { value: "withdrawn", label: `이탈 ${totals.wdrwCnt}` },
         ]}
         value={tab}
         onValueChange={setTab}
@@ -175,9 +213,12 @@ export function PbParticipantsTab({ evtId, teamId }: { evtId: string; teamId: st
                   <div className="flex items-center gap-1.5">
                     <Body className="truncate font-semibold">{p.memNm ?? "이름 없음"}</Body>
                     {summary.late && <Badge variant="outline">늦은 합류</Badge>}
+                    {p.withdrawal && <Badge variant="secondary">중도 이탈</Badge>}
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
                     <Micro>{wkLabel(p.joinWkNo)} 합류</Micro>
+                    {/* wdrw_dt 는 date 컬럼(KST 날짜)이라 그대로 찍는다 */}
+                    {p.withdrawal && <Micro>· {parseEventTime(p.withdrawal.dt).format("YYYY.M.D")} 이탈</Micro>}
                     {/* 마일리지런에 참가했던 사람 — 참가비에서 이미 깎인 금액이라 납부액엔 반영돼 있다 */}
                     {p.entryFeeDcAmt > 0 && (
                       <Badge variant="outline" className="border-primary px-1.5 py-0">
@@ -195,7 +236,13 @@ export function PbParticipantsTab({ evtId, teamId }: { evtId: string; teamId: st
                       label="출석"
                       value={summary.required === null ? "환급 없음" : `${summary.attdCnt}/${summary.required}회`}
                     />
-                    <InfoItem label="환급" value={wonText(summary.refund)} />
+                    <InfoItem
+                      label="환급"
+                      value={wonText(summary.refund)}
+                      note={
+                        p.withdrawal ? (p.withdrawal.refundByAttd ? "예외 — 출석만큼 환급" : "이탈 — 환급 없음") : undefined
+                      }
+                    />
                     <InfoItem label="미환급" value={wonText(summary.unrefunded)} />
                   </>
                 )}
@@ -212,8 +259,44 @@ export function PbParticipantsTab({ evtId, teamId }: { evtId: string; teamId: st
                 )}
               </div>
 
+              {p.withdrawal?.rsnTxt && <Caption className="break-keep">사유 · {p.withdrawal.rsnTxt}</Caption>}
+
               <div className="flex flex-wrap justify-end gap-2">
-                {p.aprvYn ? (
+                {p.withdrawal ? (
+                  <>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-11 gap-1 rounded-lg"
+                      disabled={locked || rowBusy}
+                      onClick={() => handleRestore(p)}
+                    >
+                      <Undo2 className="size-3.5" />
+                      이탈 되돌리기
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-11 gap-1 rounded-lg"
+                      disabled={locked || rowBusy}
+                      onClick={() => openWithdraw(p)}
+                    >
+                      <LogOut className="size-3.5" />
+                      이탈 수정
+                    </Button>
+                  </>
+                ) : p.aprvYn ? (
+                  <>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-11 gap-1 rounded-lg"
+                      disabled={locked || rowBusy}
+                      onClick={() => openWithdraw(p)}
+                    >
+                      <LogOut className="size-3.5" />
+                      중도 이탈
+                    </Button>
                   <Button
                     size="sm"
                     variant="outline"
@@ -224,6 +307,7 @@ export function PbParticipantsTab({ evtId, teamId }: { evtId: string; teamId: st
                     <Undo2 className="size-3.5" />
                     승인 취소
                   </Button>
+                  </>
                 ) : (
                   <Button
                     size="sm"
@@ -264,9 +348,7 @@ export function PbParticipantsTab({ evtId, teamId }: { evtId: string; teamId: st
       {list.length === 0 && (
         <div className="flex flex-col items-center gap-3 py-12">
           <HandCoins className="size-12 text-muted-foreground/30" />
-          <Caption>
-            {tab === "pending" ? "승인 대기 중인 참가자가 없습니다" : "승인된 참가자가 없습니다"}
-          </Caption>
+          <Caption>{EMPTY_TXT[tab]}</Caption>
         </div>
       )}
 
@@ -277,6 +359,14 @@ export function PbParticipantsTab({ evtId, teamId }: { evtId: string; teamId: st
         cfg={cfg}
         busy={busyKey !== null && busyKey.startsWith("edit:")}
         onSubmit={handleEditSubmit}
+      />
+      <PbParticipantWithdrawDialog
+        open={wdrwOpen}
+        onOpenChange={setWdrwOpen}
+        participant={wdrwTarget}
+        evtSttDt={board.evt.sttDt}
+        busy={busyKey !== null && busyKey.startsWith("wdrw:")}
+        onSubmit={handleWithdrawSubmit}
       />
       <PbParticipantAddDialog
         open={addOpen}

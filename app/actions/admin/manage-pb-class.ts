@@ -4,7 +4,7 @@ import { revalidatePath, updateTag } from "next/cache";
 import { after } from "next/server";
 
 import { withAdmin } from "@/lib/actions/auth";
-import { dayjs, formatKST, parseEventTime } from "@/lib/dayjs";
+import { dayjs, formatKST, parseEventTime, todayKST } from "@/lib/dayjs";
 import { notifyGatheringCreated } from "@/lib/gathering/kakao-dispatch";
 import { isKakaoConfigured } from "@/lib/kakao/notify";
 import {
@@ -52,6 +52,8 @@ import {
   pbSessNoSchema,
   pbSessPlanSchema,
   pbSessTypeSchema,
+  pbWithdrawSchema,
+  type PbWithdrawInput,
 } from "@/lib/validations/pb-class";
 import { teamCacheTag } from "@/lib/team-cache-tag";
 
@@ -90,7 +92,7 @@ export async function getPbClassAdminBoard(
     const db = createAdminClient();
     try {
       // 팀을 넘겨 다른 팀 프로젝트가 열리지 않게 한다(조회도 service role 이라 RLS 가 없다)
-      const board = await loadPbClassBoard(db, parsedEvt.data, dayjs().toISOString(), { teamId });
+      const board = await loadPbClassBoard(db, parsedEvt.data, dayjs().toISOString(), { teamId, withWdrwRsn: true });
       if (!board) return { ok: false as const, message: NOT_FOUND };
       return { ok: true as const, message: null, board };
     } catch (e) {
@@ -361,13 +363,84 @@ export async function revokePbApproval(prtId: string): Promise<R> {
     const { teamId } = await getRequestTeamContext();
     const db = createAdminClient();
 
-    if (!(await guardParticipant(db, parsed.data, teamId))) return { ok: false, message: "참가자를 찾을 수 없습니다" };
+    const prt = await guardParticipant(db, parsed.data, teamId);
+    if (!prt) return { ok: false, message: "참가자를 찾을 수 없습니다" };
+    // 이탈자의 승인을 취소하면 「돈은 합계에 남긴다」가 깨진다(합계는 승인된 행만 더한다) — 먼저 이탈을 되돌리게 한다
+    if (prt.wdrw_dt) return { ok: false, message: "중도 이탈 처리된 참가자예요. 이탈을 먼저 되돌려 주세요" };
 
     const { error } = await db
       .from("evt_pb_prt_rel")
       .update({ aprv_yn: false, aprv_at: null, updated_at: dayjs().toISOString() })
       .eq("prt_id", parsed.data);
     if (error) return { ok: false, message: "승인 취소에 실패했습니다" };
+
+    revalidatePath("/projects");
+    return { ok: true, message: null };
+  });
+}
+
+/**
+ * 중도 이탈 처리(#794) — 클래스 도중에 모임을 나간 **승인된** 참가자.
+ *
+ * 행을 지우거나 승인을 취소하지 않고 이탈 컬럼만 채운다. 그래서 낸 보증금·참가비는 합계에 남고
+ * (합계는 승인된 행을 더한다), 조회 코어가 팀전·출석 분모·참가 인원에서만 뺀다.
+ * 게임팀(`grp_id`)·목표·기록은 건드리지 않는다 — `restorePbParticipant`로 되돌리면 처리 전 값이 그대로 돌아온다.
+ * 이미 이탈한 사람에게 다시 부르면 이탈일·사유·환급 방식을 고친다.
+ */
+export async function withdrawPbParticipant(prtId: string, input: PbWithdrawInput): Promise<R> {
+  const parsedPrt = pbPrtIdSchema.safeParse(prtId);
+  if (!parsedPrt.success) return { ok: false, message: firstIssue(parsedPrt.error) };
+  const parsedInput = pbWithdrawSchema.safeParse(input);
+  if (!parsedInput.success) return { ok: false, message: firstIssue(parsedInput.error) };
+
+  return withAdmin(async () => {
+    const { teamId } = await getRequestTeamContext();
+    const db = createAdminClient();
+
+    const prt = await guardParticipant(db, parsedPrt.data, teamId);
+    if (!prt) return { ok: false, message: "참가자를 찾을 수 없습니다" };
+    // 대기자는 아직 받은 돈이 없다 — 남길 합계가 없으니 이탈이 아니라 삭제가 맞다
+    if (!prt.aprv_yn) return { ok: false, message: "승인된 참가자만 중도 이탈 처리할 수 있어요" };
+
+    // 날짜 개념이 끼는 판정이라 양쪽 다 KST 날짜 문자열로 견준다(UTC 서버에서 KST 00~09시에 하루 밀린다).
+    // 2월 30일 같은 없는 날짜는 형식 검사를 통과하므로 여기서 한 번 더 거른다.
+    const { wdrwDt } = parsedInput.data;
+    if (parseEventTime(wdrwDt).format("YYYY-MM-DD") !== wdrwDt) return { ok: false, message: "이탈일이 올바르지 않습니다" };
+    if (wdrwDt > todayKST()) return { ok: false, message: "이탈일은 오늘 이후로 잡을 수 없어요" };
+    if (prt.stt_dt && wdrwDt < prt.stt_dt) return { ok: false, message: "이탈일은 프로젝트 시작일 이후여야 해요" };
+
+    const { error } = await db
+      .from("evt_pb_prt_rel")
+      .update({
+        wdrw_dt: wdrwDt,
+        wdrw_rsn_txt: parsedInput.data.rsnTxt ?? null,
+        wdrw_rfnd_yn: parsedInput.data.refundByAttd === true,
+        updated_at: dayjs().toISOString(),
+      })
+      .eq("prt_id", parsedPrt.data);
+    if (error) return { ok: false, message: "중도 이탈 처리에 실패했습니다" };
+
+    revalidatePath("/projects");
+    return { ok: true, message: null };
+  });
+}
+
+/** 중도 이탈 되돌리기 — 이탈 컬럼을 비운다. 팀·목표·기록은 그대로 있어 처리 전 점수판·환급으로 돌아온다 */
+export async function restorePbParticipant(prtId: string): Promise<R> {
+  const parsed = pbPrtIdSchema.safeParse(prtId);
+  if (!parsed.success) return { ok: false, message: firstIssue(parsed.error) };
+
+  return withAdmin(async () => {
+    const { teamId } = await getRequestTeamContext();
+    const db = createAdminClient();
+
+    if (!(await guardParticipant(db, parsed.data, teamId))) return { ok: false, message: "참가자를 찾을 수 없습니다" };
+
+    const { error } = await db
+      .from("evt_pb_prt_rel")
+      .update({ wdrw_dt: null, wdrw_rsn_txt: null, wdrw_rfnd_yn: false, updated_at: dayjs().toISOString() })
+      .eq("prt_id", parsed.data);
+    if (error) return { ok: false, message: "이탈 되돌리기에 실패했습니다" };
 
     revalidatePath("/projects");
     return { ok: true, message: null };

@@ -226,6 +226,21 @@ evt_team_mst (evt_type_cd='PB_CLASS')
 - PB `end_dt`는 서버가 `pbEndDtFor(stt_dt, cfg)`로 정한다(클라이언트 값 무시).
 - 프로젝트 삭제는 참가자(마일리지·PB)가 하나라도 있으면 거부 — 끝난 프로젝트는 `CLOSED`로 보관한다.
 
+### 중도 이탈 (`20261224100000_evt_pb_prt_wdrw.sql`, #794)
+
+| 컬럼 | 내용 |
+|---|---|
+| `evt_pb_prt_rel.wdrw_dt` | 이탈일(date, KST). null = 참가 중 |
+| `evt_pb_prt_rel.wdrw_rsn_txt` | 사유(선택, 200자). 관리자 보드에만 싣는다 |
+| `evt_pb_prt_rel.wdrw_rfnd_yn` | false(기본) = 환급 0원·보증금 전액 미환급 / true = 출석만큼 환급(예외) |
+
+- **이탈 = `aprv_yn` AND `wdrw_dt IS NOT NULL`**(`withdrawalOf`). 행을 지우거나 승인을 취소하지 않는 이유는 합계가
+  승인된 행을 더해서다 — 낸 보증금·참가비는 합계에 남고, 조회 코어가 **인원 쪽에서만** 뺀다:
+  게임 조회(`assembleGame`)는 이탈자를 참가자 목록에서 통째로 빼고(팀 점수·전원 출석 보너스·개인 점수판·팀 인원 —
+  이탈 전 주차까지), 보드(`assembleBoard`)는 참가 인원·회차 참석 인원에서 뺀다(`isActivePrt`).
+- `grp_id`·목표·기록은 건드리지 않는다 → 이탈 컬럼 셋을 비우면 처리 전 값으로 돌아온다.
+- 이탈자의 승인 취소는 액션이 막는다(먼저 되돌린다). 모임 참여 조건 면제(ADR-0005)도 이탈자에겐 거둔다.
+
 ### 훈련표 개편 (`20261008100000_evt_pb_sess_plan_kind.sql`)
 - `evt_pb_sess_plan`: **`phase_nm`·`purp_txt` 삭제**, `trn_kind_cd`(TT·SPD·HILL·THR·VO2·RACE·FART·TAPER, NOT NULL) · `self_trn_txt`(개인 훈련 안내, NULL) 추가.
   종류 이름·속도·기르는 것은 코드 사전(`PB_TRN_KINDS`, `lib/pb-class-plan.ts`)이 정본이고 DB엔 코드만 둔다.
