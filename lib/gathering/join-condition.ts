@@ -61,6 +61,8 @@ export type ExemptionStatus = {
   joined: boolean;
   /** 운영진이 입금을 확인해 승인했는가 */
   approved: boolean;
+  /** 승인됐다가 중도 이탈했는가(#794) — 면제는 거두되 「입금 확인 전」이라고 말하지 않으려고 따로 든다 */
+  withdrawn?: boolean;
 };
 
 /** 면제 프로젝트로 고를 수 있는 종류 — 승인 개념(`aprv_yn`)이 있는 건 PB 클래스뿐이다. */
@@ -171,7 +173,8 @@ export function buildJoinConditions(
       met: ex.approved,
       // 신청만 하고 승인 전인 사람에게만 상태를 말한다 — 그 사람은 "나도 참가자인데 왜
       // 잠겼지"로 문의하게 된다. 신청조차 안 했으면 덧붙일 말이 없다.
-      current: !ex.approved && ex.joined ? "입금 확인 전" : null,
+      // 중도 이탈자는 입금이 확인됐던 사람이라 「입금 확인 전」이 틀린 안내다 — 기다리면 풀리는 줄 안다.
+      current: ex.approved ? null : ex.withdrawn ? "중도 이탈" : ex.joined ? "입금 확인 전" : null,
     });
   }
 
@@ -252,7 +255,8 @@ async function loadExemptionStatus(
 
   // 중도 이탈자(#794)는 승인 행이 남아 있어도(낸 돈을 합계에 남기려고) 더는 참가자가 아니다 — 면제를 거둔다
   const p = prt as { aprv_yn: boolean; wdrw_dt: string | null } | null;
-  return { evtNm: e.evt_nm, joined: !!p, approved: p?.aprv_yn === true && !p.wdrw_dt };
+  const withdrawn = p?.aprv_yn === true && !!p.wdrw_dt;
+  return { evtNm: e.evt_nm, joined: !!p, approved: p?.aprv_yn === true && !withdrawn, withdrawn };
 }
 
 /**

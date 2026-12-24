@@ -105,6 +105,8 @@ export type PbSessLink = {
    * 세면 아직 안 간 회차가 출석으로 잡힌다. 삭제된 벙(한파 취소)은 전원 불참이다.
    */
   held: boolean;
+  /** 벙 시작 시각(timestamptz). 이탈일까지만 셀 때(`untilDt`) 쓴다 — 없으면 날짜로 자르지 않는다 */
+  sttAt?: string | null;
 };
 
 /** 벙이 이미 열렸는가 — 절대시각 비교라 타임존 무관 */
@@ -120,10 +122,18 @@ export function countAttd(
   links: readonly PbSessLink[],
   attendedGthrIds: ReadonlySet<string>,
   joinWkNo: number,
+  /**
+   * 이 날(KST, YYYY-MM-DD)**까지** 열린 벙만 센다 — 중도 이탈자의 이탈일(#794).
+   * 이탈한 뒤 연결 벙에 나와도 환급 출석으로 치지 않는다. 당일 벙은 센다.
+   */
+  untilDt?: string | null,
 ): number {
   let n = 0;
   for (const l of links) {
-    if (l.held && l.wkNo >= joinWkNo && attendedGthrIds.has(l.gthrId)) n += 1;
+    if (!l.held || l.wkNo < joinWkNo || !attendedGthrIds.has(l.gthrId)) continue;
+    // 날짜 개념이 끼는 비교라 벙 시각을 KST 날짜로 바꿔 견준다(UTC 로 자르면 새벽 벙이 하루 밀린다)
+    if (untilDt && l.sttAt && formatKST(l.sttAt, "YYYY-MM-DD") > untilDt) continue;
+    n += 1;
   }
   return n;
 }
@@ -158,7 +168,7 @@ export type PbRefundSummary = {
 export type PbWithdrawal = {
   /** 이탈일(KST, YYYY-MM-DD) */
   dt: string;
-  /** 사유(선택) — 운영진 메모. 조회 코어가 관리자 보드에만 싣는다(회원 화면으로 가는 보드에선 null) */
+  /** 사유(선택) — 운영진 메모. 관리자 보드(service role)만 읽는다 — 회원 세션은 컬럼 권한이 없어 늘 null */
   rsnTxt: string | null;
   /** 출석만큼 환급(예외). false 면 환급 0원 */
   refundByAttd: boolean;
@@ -176,12 +186,13 @@ export function summarizeRefund(args: {
   links: readonly PbSessLink[];
   attendedGthrIds: ReadonlySet<string>;
   cfg: PbClassCfg;
-  /** 중도 이탈 — 있으면 환급 0원(전액 미환급). `refundByAttd`면 아래 일반 계산 그대로 */
+  /** 중도 이탈 — 있으면 환급 0원(전액 미환급). `refundByAttd`면 **이탈일까지의 출석**으로 일반 계산 */
   withdrawal?: PbWithdrawal | null;
 }): PbRefundSummary {
   const { joinWkNo, depositAmt, links, attendedGthrIds, cfg, withdrawal } = args;
   const late = isLateJoin(joinWkNo, cfg);
-  const attdCnt = countAttd(links, attendedGthrIds, joinWkNo);
+  // 이탈자의 출석은 이탈일에서 멈춘다 — 「출석만큼 환급」 예외가 이탈 뒤 참석까지 세지 않게
+  const attdCnt = countAttd(links, attendedGthrIds, joinWkNo, withdrawal?.dt);
   const required = requiredAttdCnt(joinWkNo, cfg);
   // 이탈자는 출석이 있어도 돌려주지 않는다 — 보증금은 「끝까지 나오겠다」는 약속이라서(#794).
   // 미환급은 아래에서 `보증금 − 환급`으로 나오므로 보증금 전액이 저절로 회식비·운영비 풀에 들어간다.

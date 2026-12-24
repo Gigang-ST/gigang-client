@@ -119,9 +119,7 @@ export function PbParticipantsTab({ evtId, teamId }: { evtId: string; teamId: st
 
   const handleDelete = (p: PbParticipant) => {
     const name = p.memNm ?? "이름 없음";
-    const msg = p.withdrawal
-      ? `${name}님의 참가를 삭제할까요?\n낸 보증금·참가비도 합계에서 빠져요.`
-      : p.aprvYn
+    const msg = p.aprvYn
       ? `${name}님의 참가를 삭제할까요?\n출석·환급 집계에서도 빠져요.`
       : `${name}님의 참가 신청을 삭제할까요?`;
     if (!confirm(msg)) return;
@@ -329,16 +327,19 @@ export function PbParticipantsTab({ evtId, teamId }: { evtId: string; teamId: st
                   <Pencil className="size-3.5" />
                   수정
                 </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="h-11 gap-1 rounded-lg text-destructive hover:text-destructive"
-                  disabled={locked || rowBusy}
-                  onClick={() => handleDelete(p)}
-                >
-                  <Trash2 className="size-3.5" />
-                  삭제
-                </Button>
+                {/* 이탈자는 삭제하지 않는다 — 낸 돈이 합계에서 빠진다(서버도 거절). 지우려면 이탈을 먼저 되돌린다 */}
+                {!p.withdrawal && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-11 gap-1 rounded-lg text-destructive hover:text-destructive"
+                    disabled={locked || rowBusy}
+                    onClick={() => handleDelete(p)}
+                  >
+                    <Trash2 className="size-3.5" />
+                    삭제
+                  </Button>
+                )}
               </div>
             </CardItem>
           );
@@ -365,6 +366,8 @@ export function PbParticipantsTab({ evtId, teamId }: { evtId: string; teamId: st
         onOpenChange={setWdrwOpen}
         participant={wdrwTarget}
         evtSttDt={board.evt.sttDt}
+        evtEndDt={board.evt.endDt}
+        sessions={board.sessions}
         busy={busyKey !== null && busyKey.startsWith("wdrw:")}
         onSubmit={handleWithdrawSubmit}
       />

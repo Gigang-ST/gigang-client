@@ -6,8 +6,8 @@ import { ChevronsUpDown, Plus } from "lucide-react";
 
 import { createClient } from "@/lib/supabase/client";
 import { todayKST } from "@/lib/dayjs";
-import { feesForJoinWeek, refundAmt, requiredAttdCnt, wkLabel, type PbClassCfg } from "@/lib/pb-class";
-import type { PbParticipant } from "@/lib/queries/pb-class";
+import { countAttd, feesForJoinWeek, refundAmt, requiredAttdCnt, wkLabel, type PbClassCfg } from "@/lib/pb-class";
+import type { PbParticipant, PbSession } from "@/lib/queries/pb-class";
 
 import { Avatar } from "@/components/common/avatar";
 import {
@@ -203,25 +203,34 @@ export type PbParticipantWithdrawValues = { wdrwDt: string; rsnTxt: string; refu
 function WithdrawForm({
   participant,
   evtSttDt,
+  evtEndDt,
+  sessions,
   busy,
   onSubmit,
 }: {
   participant: PbParticipant;
   evtSttDt: string;
+  evtEndDt: string;
+  sessions: readonly PbSession[];
   busy: boolean;
   onSubmit: (values: PbParticipantWithdrawValues) => void;
 }) {
   const prev = participant.withdrawal;
   const today = todayKST();
-  const [wdrwDt, setWdrwDt] = useState(prev?.dt ?? today);
+  // 이탈일은 오늘·프로젝트 종료일 중 이른 날까지(서버도 같은 범위로 거른다) — 둘 다 KST 날짜 문자열이라 그대로 견준다
+  const maxDt = evtEndDt && evtEndDt < today ? evtEndDt : today;
+  const [wdrwDt, setWdrwDt] = useState(prev?.dt ?? maxDt);
   const [rsnTxt, setRsnTxt] = useState(prev?.rsnTxt ?? "");
   const [refundByAttd, setRefundByAttd] = useState(prev?.refundByAttd ?? false);
 
-  // 「출석만큼」의 금액은 일반 참가자와 같은 계산이다 — 저장 전에 두 선택지의 결과를 숫자로 보여 준다
+  // 「출석만큼」은 **고른 이탈일까지의 출석**으로 일반 참가자와 같은 계산을 한다(서버 `summarizeRefund`와 같은
+  // `countAttd`) — 저장 전에 두 선택지의 결과를 숫자로 보여 준다
   const { summary, depositAmt } = participant;
-  const byAttd = refundAmt(depositAmt, summary.attdCnt, summary.required);
+  const dtOk = /^\d{4}-\d{2}-\d{2}$/.test(wdrwDt);
+  const attdUntil = countAttd(sessions, new Set(participant.attendedGthrIds), participant.joinWkNo, dtOk ? wdrwDt : null);
+  const byAttd = refundAmt(depositAmt, attdUntil, summary.required);
   const refund = refundByAttd ? byAttd : 0;
-  const valid = /^\d{4}-\d{2}-\d{2}$/.test(wdrwDt) && wdrwDt <= today && wdrwDt >= evtSttDt && rsnTxt.trim().length <= 200;
+  const valid = dtOk && wdrwDt <= maxDt && wdrwDt >= evtSttDt && rsnTxt.trim().length <= 200;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -234,7 +243,7 @@ function WithdrawForm({
             id="pb-wdrw-dt"
             type="date"
             min={evtSttDt}
-            max={today}
+            max={maxDt}
             value={wdrwDt}
             onChange={(e) => setWdrwDt(e.target.value)}
             className="h-12 rounded-xl border-[1.5px] text-[15px]"
@@ -250,7 +259,7 @@ function WithdrawForm({
             value={rsnTxt}
             maxLength={200}
             onChange={(e) => setRsnTxt(e.target.value)}
-            placeholder="운영진만 보는 메모예요"
+            placeholder="운영진만 보는 메모예요 (회원 화면엔 안 나와요)"
             className="h-12 rounded-xl border-[1.5px] text-[15px]"
           />
         </div>
@@ -264,7 +273,7 @@ function WithdrawForm({
               className="size-5 shrink-0 accent-primary"
             />
             <span className="text-sm font-medium text-foreground">
-              출석만큼 환급 (예외) — {byAttd.toLocaleString()}원
+              이탈일까지 출석만큼 환급 (예외) — {byAttd.toLocaleString()}원
             </span>
           </label>
         )}
@@ -299,6 +308,8 @@ export function PbParticipantWithdrawDialog({
   onOpenChange,
   participant,
   evtSttDt,
+  evtEndDt,
+  sessions,
   busy,
   onSubmit,
 }: {
@@ -306,6 +317,8 @@ export function PbParticipantWithdrawDialog({
   onOpenChange: (open: boolean) => void;
   participant: PbParticipant | null;
   evtSttDt: string;
+  evtEndDt: string;
+  sessions: readonly PbSession[];
   busy: boolean;
   onSubmit: (prtId: string, values: PbParticipantWithdrawValues) => void;
 }) {
@@ -326,6 +339,8 @@ export function PbParticipantWithdrawDialog({
             key={`${participant.prtId}:${open}`}
             participant={participant}
             evtSttDt={evtSttDt}
+            evtEndDt={evtEndDt}
+            sessions={sessions}
             busy={busy}
             onSubmit={(values) => onSubmit(participant.prtId, values)}
           />

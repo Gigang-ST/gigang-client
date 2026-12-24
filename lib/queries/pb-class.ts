@@ -474,10 +474,11 @@ function toPrtRow(r: {
   aprv_yn: boolean;
   aprv_at: string | null;
   wdrw_dt: string | null;
-  wdrw_rsn_txt: string | null;
+  /** 관리자 조회(`PRT_SELECT_ADMIN`)에만 있다 — 회원 세션은 이 컬럼을 읽지 않는다(권한도 없다) */
+  wdrw_rsn_txt?: string | null;
   wdrw_rfnd_yn: boolean;
   mem_mst: { mem_nm: string; avatar_url: string | null } | { mem_nm: string; avatar_url: string | null }[] | null;
-}, opts: { keepWdrwRsn?: boolean } = {}): PbPrtRow {
+}): PbPrtRow {
   const m = first(r.mem_mst);
   return {
     prt_id: r.prt_id,
@@ -489,16 +490,23 @@ function toPrtRow(r: {
     aprv_yn: r.aprv_yn,
     aprv_at: r.aprv_at,
     wdrw_dt: r.wdrw_dt,
-    // 이탈 사유는 운영진이 적은 메모라 관리자 보드에만 싣는다 — 회원 화면으로 가는 보드(정산 합계·누적 출석)에
-    // 실으면 클라이언트 컴포넌트 props 를 타고 남의 사유가 브라우저까지 내려갈 수 있다
-    wdrw_rsn_txt: opts.keepWdrwRsn ? r.wdrw_rsn_txt : null,
+    // 이탈 사유는 운영진이 적은 메모다 — 관리자 조회만 컬럼을 받아 오고, 회원 화면으로 가는 조회는
+    // 아예 읽지 않아 늘 null 이다(남의 사유가 클라이언트 컴포넌트 props 를 타고 브라우저로 내려가지 않게)
+    wdrw_rsn_txt: r.wdrw_rsn_txt ?? null,
     wdrw_rfnd_yn: r.wdrw_rfnd_yn,
     mem_nm: m?.mem_nm ?? "(알 수 없음)",
     avatar_url: m?.avatar_url ?? null,
   };
 }
 
+/**
+ * 회원 세션이 읽는 컬럼 — **이탈 사유(`wdrw_rsn_txt`)는 없다.** 운영진 메모라 anon·authenticated 에
+ * 컬럼 권한 자체가 없고(`20261224100100_evt_pb_prt_wdrw_rsn_priv.sql`), 여기 넣으면 조회가 통째로 거절된다.
+ */
 const PRT_SELECT =
+  "prt_id, mem_id, join_wk_no, deposit_amt, entry_fee_dc_amt, entry_fee_amt, aprv_yn, aprv_at, wdrw_dt, wdrw_rfnd_yn, mem_mst(mem_nm, avatar_url)";
+/** 관리자 보드(service role)만 — 이탈 사유까지 */
+const PRT_SELECT_ADMIN =
   "prt_id, mem_id, join_wk_no, deposit_amt, entry_fee_dc_amt, entry_fee_amt, aprv_yn, aprv_at, wdrw_dt, wdrw_rsn_txt, wdrw_rfnd_yn, mem_mst(mem_nm, avatar_url)";
 
 /**
@@ -592,7 +600,11 @@ export async function loadPbClassBoard(
   db: Db,
   evtId: string,
   nowIso: string,
-  opts: { teamId?: string; /** 이탈 사유까지 싣는다 — 관리자 화면만 켠다 */ withWdrwRsn?: boolean } = {},
+  opts: {
+    teamId?: string;
+    /** 이탈 사유까지 읽는다 — **service role 클라이언트를 넘기는 관리자 화면만** 켠다(회원 세션은 컬럼 권한이 없어 조회가 거절된다) */
+    withWdrwRsn?: boolean;
+  } = {},
 ): Promise<PbClassBoard | null> {
   const evt = await loadEvt(db, evtId, opts.teamId);
   if (!evt) return null;
@@ -600,13 +612,19 @@ export async function loadPbClassBoard(
   const [cfgRow, links, prtData, planRows] = await Promise.all([
     loadCfgRow(db, evtId),
     loadLinkRows(db, evtId, evt.stt_dt),
-    fetchAllRows(
-      () => db.from("evt_pb_prt_rel").select(PRT_SELECT).eq("evt_id", evtId).order("prt_id", { ascending: true }),
-      { label: "pb-class:evt_pb_prt_rel" },
-    ),
+    // select 문자열을 삼항으로 고르면 타입 파서가 못 읽는다 — 조회를 통째로 가른다
+    opts.withWdrwRsn
+      ? fetchAllRows(
+          () => db.from("evt_pb_prt_rel").select(PRT_SELECT_ADMIN).eq("evt_id", evtId).order("prt_id", { ascending: true }),
+          { label: "pb-class:evt_pb_prt_rel(admin)" },
+        )
+      : fetchAllRows(
+          () => db.from("evt_pb_prt_rel").select(PRT_SELECT).eq("evt_id", evtId).order("prt_id", { ascending: true }),
+          { label: "pb-class:evt_pb_prt_rel" },
+        ),
     loadSessPlanRows(db, evtId),
   ]);
-  const prts = prtData.map((r) => toPrtRow(r, { keepWdrwRsn: opts.withWdrwRsn }));
+  const prts = prtData.map((r) => toPrtRow(r));
   const attds = await loadAttdRows(db, links.map((l) => l.gthr_id));
 
   return assembleBoard({ evt, cfgRow, links, prts, attds, planRows, nowIso });

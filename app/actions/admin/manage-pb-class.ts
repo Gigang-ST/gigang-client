@@ -379,6 +379,8 @@ export async function revokePbApproval(prtId: string): Promise<R> {
   });
 }
 
+const CLOSED_WDRW_MSG = "종료된 프로젝트예요. 프로젝트를 다시 연 뒤에 처리해 주세요";
+
 /**
  * 중도 이탈 처리(#794) — 클래스 도중에 모임을 나간 **승인된** 참가자.
  *
@@ -386,6 +388,9 @@ export async function revokePbApproval(prtId: string): Promise<R> {
  * (합계는 승인된 행을 더한다), 조회 코어가 팀전·출석 분모·참가 인원에서만 뺀다.
  * 게임팀(`grp_id`)·목표·기록은 건드리지 않는다 — `restorePbParticipant`로 되돌리면 처리 전 값이 그대로 돌아온다.
  * 이미 이탈한 사람에게 다시 부르면 이탈일·사유·환급 방식을 고친다.
+ *
+ * 종료(`CLOSED`)된 프로젝트에선 거절한다 — 이탈·되돌리기는 환급·미환급 합계를 바꾸는데, 종료는 정산을 굳힌 상태라
+ * 사후에 숫자가 움직이면 안 된다. 고쳐야 하면 프로젝트를 「다시 열기」 한 뒤에 한다.
  */
 export async function withdrawPbParticipant(prtId: string, input: PbWithdrawInput): Promise<R> {
   const parsedPrt = pbPrtIdSchema.safeParse(prtId);
@@ -401,6 +406,7 @@ export async function withdrawPbParticipant(prtId: string, input: PbWithdrawInpu
     if (!prt) return { ok: false, message: "참가자를 찾을 수 없습니다" };
     // 대기자는 아직 받은 돈이 없다 — 남길 합계가 없으니 이탈이 아니라 삭제가 맞다
     if (!prt.aprv_yn) return { ok: false, message: "승인된 참가자만 중도 이탈 처리할 수 있어요" };
+    if (prt.stts_enm === "CLOSED") return { ok: false, message: CLOSED_WDRW_MSG };
 
     // 날짜 개념이 끼는 판정이라 양쪽 다 KST 날짜 문자열로 견준다(UTC 서버에서 KST 00~09시에 하루 밀린다).
     // 2월 30일 같은 없는 날짜는 형식 검사를 통과하므로 여기서 한 번 더 거른다.
@@ -408,6 +414,8 @@ export async function withdrawPbParticipant(prtId: string, input: PbWithdrawInpu
     if (parseEventTime(wdrwDt).format("YYYY-MM-DD") !== wdrwDt) return { ok: false, message: "이탈일이 올바르지 않습니다" };
     if (wdrwDt > todayKST()) return { ok: false, message: "이탈일은 오늘 이후로 잡을 수 없어요" };
     if (prt.stt_dt && wdrwDt < prt.stt_dt) return { ok: false, message: "이탈일은 프로젝트 시작일 이후여야 해요" };
+    // 종료일 뒤엔 클래스가 없다 — 그때 나간 건 중도 이탈이 아니다
+    if (prt.end_dt && wdrwDt > prt.end_dt) return { ok: false, message: "이탈일은 프로젝트 종료일 이전이어야 해요" };
 
     const { error } = await db
       .from("evt_pb_prt_rel")
@@ -434,7 +442,9 @@ export async function restorePbParticipant(prtId: string): Promise<R> {
     const { teamId } = await getRequestTeamContext();
     const db = createAdminClient();
 
-    if (!(await guardParticipant(db, parsed.data, teamId))) return { ok: false, message: "참가자를 찾을 수 없습니다" };
+    const prt = await guardParticipant(db, parsed.data, teamId);
+    if (!prt) return { ok: false, message: "참가자를 찾을 수 없습니다" };
+    if (prt.stts_enm === "CLOSED") return { ok: false, message: CLOSED_WDRW_MSG };
 
     const { error } = await db
       .from("evt_pb_prt_rel")
@@ -455,7 +465,11 @@ export async function deletePbParticipant(prtId: string): Promise<R> {
     const { teamId } = await getRequestTeamContext();
     const db = createAdminClient();
 
-    if (!(await guardParticipant(db, parsed.data, teamId))) return { ok: false, message: "참가자를 찾을 수 없습니다" };
+    const prt = await guardParticipant(db, parsed.data, teamId);
+    if (!prt) return { ok: false, message: "참가자를 찾을 수 없습니다" };
+    // 승인 취소와 같은 불변식 — 이탈자를 지우면 남기기로 한 보증금·참가비가 합계에서 빠지고,
+    // 기록(`evt_pb_rec_hist`)까지 CASCADE 로 사라져 되돌릴 수 없다. 정말 지울 거면 이탈을 먼저 되돌린다.
+    if (prt.aprv_yn && prt.wdrw_dt) return { ok: false, message: "중도 이탈 처리된 참가자예요. 이탈을 먼저 되돌려 주세요" };
 
     const { error } = await db.from("evt_pb_prt_rel").delete().eq("prt_id", parsed.data);
     if (error) return { ok: false, message: "삭제에 실패했습니다" };
