@@ -226,6 +226,32 @@ evt_team_mst (evt_type_cd='PB_CLASS')
 - PB `end_dt`는 서버가 `pbEndDtFor(stt_dt, cfg)`로 정한다(클라이언트 값 무시).
 - 프로젝트 삭제는 참가자(마일리지·PB)가 하나라도 있으면 거부 — 끝난 프로젝트는 `CLOSED`로 보관한다.
 
+### 중도 이탈 (`20261224100000_evt_pb_prt_wdrw.sql`, #794)
+
+| 컬럼 | 내용 |
+|---|---|
+| `evt_pb_prt_rel.wdrw_dt` | 이탈일(date, KST). null = 참가 중 |
+| `evt_pb_prt_rel.wdrw_rsn_txt` | 사유(선택, 200자). 운영진 메모 — **anon·authenticated 에 SELECT 권한이 없다**(service role 관리자 보드만 읽는다) |
+| `evt_pb_prt_rel.wdrw_rfnd_yn` | false(기본) = 환급 0원·보증금 전액 미환급 / true = 출석만큼 환급(예외) |
+
+- **이탈 = `aprv_yn` AND `wdrw_dt IS NOT NULL`**(`withdrawalOf`). 행을 지우거나 승인을 취소하지 않는 이유는 합계가
+  승인된 행을 더해서다 — 낸 보증금·참가비는 합계에 남고, 조회 코어가 **인원 쪽에서만** 뺀다:
+  게임 조회(`assembleGame`)는 이탈자를 참가자 목록에서 통째로 빼고(팀 점수·전원 출석 보너스·개인 점수판·팀 인원 —
+  이탈 전 주차까지), 보드(`assembleBoard`)는 참가 인원·회차 참석 인원에서 뺀다(`isActivePrt`).
+- `grp_id`·목표·기록은 건드리지 않는다 → 이탈 컬럼 셋을 비우면 처리 전 값으로 돌아온다.
+  단 **이탈 중에 그 게임팀이 지워지면**(`grp_id` FK 가 ON DELETE SET NULL) 되돌린 뒤 「팀 없음」으로 돌아온다 —
+  이탈자는 팀 편성 탭에 안 보여서 팀을 지울 때 눈에 안 띈다. 되돌린 뒤 편성 탭에서 다시 넣는다.
+- 이탈자의 **승인 취소·삭제**는 액션이 막는다(먼저 되돌린다 — 둘 다 낸 돈을 합계에서 빼고, 삭제는 기록까지 CASCADE 로 지운다).
+  모임 참여 조건 면제(ADR-0005)도 이탈자에겐 거두고, 상태 문구는 「입금 확인 전」이 아니라 「중도 이탈」이다.
+- **「출석만큼 환급」 예외는 이탈일까지의 출석만 센다**(`countAttd` 의 `untilDt` — 벙 시작 시각의 KST 날짜 ≤ `wdrw_dt`, 당일 포함).
+  이탈 뒤 연결 벙에 나와도 환급 출석이 아니다.
+- 이탈 처리·되돌리기는 **종료(`CLOSED`)된 프로젝트에서 거절**한다(정산이 굳은 뒤 환급·미환급 합계가 움직이지 않게 —
+  고치려면 프로젝트를 다시 연다). 이탈일은 프로젝트 시작일 ~ min(오늘, 종료일).
+- **사유 컬럼 권한**(`20261224100100_evt_pb_prt_wdrw_rsn_priv.sql`): RLS(`evt_pb_prt_rel_select`)는 팀 멤버에게 행 전체를
+  열어서 컬럼 권한으로 막았다 — 테이블 SELECT 를 걷고 사유만 뺀 컬럼 목록을 다시 줬다. 그래서
+  ⚠️ **이 테이블에 컬럼을 더하면 `GRANT SELECT (새 컬럼) … TO anon, authenticated` 를 같이 넣는다**(빠뜨리면 회원 세션
+  조회가 permission denied), 회원 세션에서 `select("*")` 로 읽지 않는다.
+
 ### 훈련표 개편 (`20261008100000_evt_pb_sess_plan_kind.sql`)
 - `evt_pb_sess_plan`: **`phase_nm`·`purp_txt` 삭제**, `trn_kind_cd`(TT·SPD·HILL·THR·VO2·RACE·FART·TAPER, NOT NULL) · `self_trn_txt`(개인 훈련 안내, NULL) 추가.
   종류 이름·속도·기르는 것은 코드 사전(`PB_TRN_KINDS`, `lib/pb-class-plan.ts`)이 정본이고 DB엔 코드만 둔다.

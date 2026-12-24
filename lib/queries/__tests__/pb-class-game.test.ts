@@ -292,3 +292,40 @@ describe("scoreWindow — 점수 대상 벙의 시간 창", () => {
     expect(scoreWindow(EVT, links).endExclIso).toBe("2027-02-04T15:00:00.000Z");
   });
 });
+
+describe("assembleGame — 중도 이탈(#794)", () => {
+  // a·b 가 같은 팀(g1). b 는 W2 합류해 W2·W3 에 나왔다 → W2·W3 은 전원 출석
+  const withB = (extra: Partial<PbGamePrtRow>) => {
+    const args = base();
+    return assembleGame({ ...args, prts: args.prts.map((p) => (p.mem_id === "b" ? { ...p, ...extra } : p)) });
+  };
+  const before = assembleGame(base());
+  const after = withB({ wdrw_dt: "2026-11-19" });
+  // 지금까지의 우회법 — 승인은 두고 게임팀만 「없음」
+  const unassigned = withB({ grp_id: null });
+
+  it("이탈자는 참가자 목록·개인 점수판·팀 인원에서 빠진다", () => {
+    expect(before.participants.map((p) => p.memId)).toContain("b");
+    expect(after.participants.map((p) => p.memId)).not.toContain("b");
+    expect(after.scoreboard.members.map((m) => m.memId)).not.toContain("b");
+    const g1 = (g: typeof after) => g.scoreboard.groups.find((x) => x.grpId === "g1")!;
+    expect(g1(before).memberCnt).toBe(2);
+    expect(g1(after).memberCnt).toBe(1);
+  });
+
+  it("팀 점수·전원 출석 보너스는 이탈 전 주차까지 빼고 다시 센다 — 「미배정」 우회와 같은 결과", () => {
+    expect(after.scoreboard.groups).toEqual(unassigned.scoreboard.groups);
+    // 우회법은 개인 점수판에 0점으로 남았다 — 이탈은 줄 자체가 없다
+    expect(unassigned.scoreboard.members.find((m) => m.memId === "b")).toMatchObject({ inGame: false, total: 0 });
+  });
+
+  it("되돌리면(이탈일을 비우면) 처리 전 점수판 그대로다 — 게임팀·기록을 건드리지 않아서", () => {
+    expect(withB({ wdrw_dt: null })).toEqual(before);
+  });
+
+  it("대기자에게 이탈일이 남아 있어도 목록에서 빼지 않는다(승인되면 그대로 합류한다)", () => {
+    const args = base();
+    const g = assembleGame({ ...args, prts: args.prts.map((p) => (p.mem_id === "c" ? { ...p, wdrw_dt: "2026-11-19" } : p)) });
+    expect(g.participants.map((p) => p.memId)).toContain("c");
+  });
+});

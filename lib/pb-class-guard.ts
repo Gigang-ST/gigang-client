@@ -34,15 +34,34 @@ export async function guardParticipant(
   db: Db,
   prtId: string,
   teamId: string,
-): Promise<{ prt_id: string; evt_id: string } | null> {
+): Promise<{
+  prt_id: string;
+  evt_id: string;
+  aprv_yn: boolean;
+  wdrw_dt: string | null;
+  stt_dt: string;
+  end_dt: string;
+  /** 프로젝트 상태 — 종료(`CLOSED`)된 프로젝트의 정산을 바꾸는 액션이 거절하는 데 쓴다 */
+  stts_enm: string;
+} | null> {
   const { data } = await db
     .from("evt_pb_prt_rel")
-    .select("prt_id, evt_id, evt_team_mst!inner(team_id, evt_type_cd)")
+    .select("prt_id, evt_id, aprv_yn, wdrw_dt, evt_team_mst!inner(team_id, evt_type_cd, stt_dt, end_dt, stts_enm)")
     .eq("prt_id", prtId)
     .eq("evt_team_mst.team_id", teamId)
     .eq("evt_team_mst.evt_type_cd", PB_CLASS_TYPE)
     .maybeSingle();
-  return data ? { prt_id: data.prt_id, evt_id: data.evt_id } : null;
+  if (!data) return null;
+  const evt = Array.isArray(data.evt_team_mst) ? data.evt_team_mst[0] : data.evt_team_mst;
+  return {
+    prt_id: data.prt_id,
+    evt_id: data.evt_id,
+    aprv_yn: data.aprv_yn,
+    wdrw_dt: data.wdrw_dt,
+    stt_dt: evt?.stt_dt ?? "",
+    end_dt: evt?.end_dt ?? "",
+    stts_enm: evt?.stts_enm ?? "",
+  };
 }
 
 /** grp_id 로 지정되는 액션용 — 게임팀이 요청 팀의 PB_CLASS 프로젝트 소속인지 확인 */

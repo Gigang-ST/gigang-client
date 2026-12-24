@@ -17,7 +17,7 @@
 //   아무도 못 나온 회차라 누구의 누적도 오르지 않았을 뿐, 떨어지지 않는다.
 
 import { formatKST } from "@/lib/dayjs";
-import { buildSessStrip, type PbClassCfg, type PbStripState } from "@/lib/pb-class";
+import { buildSessStrip, isActivePrt, type PbClassCfg, type PbStripState } from "@/lib/pb-class";
 import type { PbGroupScore, PbRecType, PbRule, PbScoreMember, PbScoreboard } from "@/lib/pb-class-score";
 import type { PbParticipant, PbSession } from "@/lib/queries/pb-class";
 
@@ -71,7 +71,10 @@ export type PbCrewAttd = {
   fullCnt: number;
 };
 
-type PrtLike = Pick<PbParticipant, "memId" | "memNm" | "joinWkNo" | "aprvYn" | "attendedGthrIds" | "summary">;
+type PrtLike = Pick<PbParticipant, "memId" | "memNm" | "joinWkNo" | "aprvYn" | "attendedGthrIds" | "summary"> & {
+  /** 중도 이탈(#794) — 있으면 누적 출석에서 뺀다(참가 인원·회차 참석 분모) */
+  withdrawal?: PbParticipant["withdrawal"];
+};
 type SessLike = Pick<PbSession, "gthrId" | "wkNo" | "sessType" | "held" | "delYn" | "sttAt">;
 
 /** 축 눈금 — 열 폭이 16~23px 이라 「주차」를 떼고 숫자만 둔다. 측정은 두 글자 그대로 */
@@ -108,7 +111,7 @@ export function buildPbCrewAttd(args: {
   const heldCnt = colStates.filter((s) => s === "held").length;
 
   const approved = participants
-    .filter((p) => p.aprvYn)
+    .filter(isActivePrt)
     .sort((a, b) => {
       const aMe = a.memId === myMemId;
       const bMe = b.memId === myMemId;

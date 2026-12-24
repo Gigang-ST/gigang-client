@@ -80,7 +80,28 @@ export const pbParticipantUpdateSchema = z.object({
   entryFeeDcAmt: amtSchema("참가비 할인").optional(),
 });
 
+/**
+ * 관리자의 중도 이탈 처리(#794) — 이탈일·사유(선택)·출석만큼 환급(예외).
+ *
+ * 이탈일은 형식만 본다. 「오늘(KST)보다 뒤는 안 된다」는 시계를 읽는 판정이라 액션이 맡는다
+ * (스키마는 클라이언트 폼과 같이 쓰여 서버의 「오늘」을 모른다). 사유 상한은 DB CHECK(200자)와 같다.
+ */
+export const pbWithdrawSchema = z.object({
+  wdrwDt: z
+    .string({ error: "이탈일을 입력해 주세요" })
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "이탈일을 입력해 주세요"),
+  rsnTxt: z
+    .string()
+    .trim()
+    .max(200, "사유는 200자 이하여야 합니다")
+    .transform((v) => (v === "" ? null : v))
+    .nullable()
+    .optional(),
+  refundByAttd: z.boolean().optional(),
+});
+
 export type PbCfgInput = z.infer<typeof pbCfgSchema>;
+export type PbWithdrawInput = z.input<typeof pbWithdrawSchema>;
 export type PbParticipantUpdateInput = z.infer<typeof pbParticipantUpdateSchema>;
 
 /**

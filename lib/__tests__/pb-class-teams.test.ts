@@ -86,6 +86,7 @@ function setup(specs: Spec[], opts: { heldThrough: number; canceled?: number[]; 
       entryFeeDcAmt: 0,
       aprvYn: s.aprvYn ?? true,
       aprvAt: null,
+    withdrawal: null,
       summary: summarizeRefund({ joinWkNo, depositAmt: CFG.depositAmt, links: sessions, attendedGthrIds: new Set(attended), cfg: CFG }),
       attendedGthrIds: attended,
     };

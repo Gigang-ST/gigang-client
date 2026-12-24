@@ -503,6 +503,7 @@ function participant(over: { prtId: string; memId: string; memNm: string; joinWk
     entryFeeAmt: CFG.entryFeeAmt,
     aprvYn: over.aprvYn,
     aprvAt: null,
+    withdrawal: null,
     summary: summarizeRefund({
       joinWkNo: over.joinWkNo,
       depositAmt,
@@ -526,6 +527,7 @@ function board(participants: PbParticipant[]): PbClassBoard {
     totals: {
       aprvCnt: approved.length,
       pendingCnt: participants.length - approved.length,
+      wdrwCnt: 0,
       depositSum: approved.reduce((n, p) => n + p.depositAmt, 0),
       refundSum: approved.reduce((n, p) => n + p.summary.refund, 0),
       unrefundedSum: approved.reduce((n, p) => n + p.summary.unrefunded, 0),

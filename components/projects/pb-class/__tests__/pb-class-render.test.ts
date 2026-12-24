@@ -68,6 +68,7 @@ function makeMe(joinWkNo: number, attended: string[], cfg: PbClassCfg = CFG): Pb
     entryFeeAmt: cfg.entryFeeAmt,
     aprvYn: true,
     aprvAt: null,
+    withdrawal: null,
     summary: summarizeRefund({
       joinWkNo,
       depositAmt,
@@ -663,6 +664,11 @@ describe("탭", () => {
     expect(pbGuideTop(false, { aprvYn: true })).toBeNull();
     expect(pbGuideTop(true, null)).toBeNull();
     expect(pbGuideTop(true, { aprvYn: false })).toBeNull();
+    // 중도 이탈(#794)은 「할 일」이 아니라 「내 상태」라 끝난 프로젝트에서도 알린다
+    const wd = { dt: "2026-12-02" };
+    expect(pbGuideTop(false, { aprvYn: true, withdrawal: wd })).toBe("withdrawn");
+    expect(pbGuideTop(true, { aprvYn: true, withdrawal: wd })).toBe("withdrawn");
+    expect(pbGuideTop(false, { aprvYn: true, withdrawal: null })).toBeNull();
   });
 });
 

@@ -998,6 +998,9 @@ export type Database = {
           prt_id: string
           trn_grp_cd: string | null
           updated_at: string
+          wdrw_dt: string | null
+          wdrw_rfnd_yn: boolean
+          wdrw_rsn_txt: string | null
         }
         Insert: {
           aprv_at?: string | null
@@ -1014,6 +1017,9 @@ export type Database = {
           prt_id?: string
           trn_grp_cd?: string | null
           updated_at?: string
+          wdrw_dt?: string | null
+          wdrw_rfnd_yn?: boolean
+          wdrw_rsn_txt?: string | null
         }
         Update: {
           aprv_at?: string | null
@@ -1030,6 +1036,9 @@ export type Database = {
           prt_id?: string
           trn_grp_cd?: string | null
           updated_at?: string
+          wdrw_dt?: string | null
+          wdrw_rfnd_yn?: boolean
+          wdrw_rsn_txt?: string | null
         }
         Relationships: [
           {

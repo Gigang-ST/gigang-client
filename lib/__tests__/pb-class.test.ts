@@ -12,6 +12,7 @@ import {
   pbEndDtFor,
   weekStartDt,
   wkLabel,
+  isActivePrt,
   isSessHeld,
   isLateJoin,
   refundAmt,
@@ -177,6 +178,56 @@ describe("summarizeRefund", () => {
       cfg: CFG,
     });
     expect(s).toMatchObject({ late: true, attdCnt: 2, required: null, toFull: null, refund: 0, unrefunded: 0 });
+  });
+
+  it("중도 이탈(#794): 출석이 있어도 환급 0원 · 보증금 전액 미환급. 예외를 켜면 출석만큼", () => {
+    const args = {
+      joinWkNo: 1,
+      depositAmt: 30_000,
+      links: LINKS,
+      attendedGthrIds: new Set(["t1", "t2", "t3", "t4"]),
+      cfg: CFG,
+    };
+    const wd = { dt: "2026-12-02", rsnTxt: null };
+    expect(summarizeRefund({ ...args, withdrawal: { ...wd, refundByAttd: false } })).toMatchObject({
+      attdCnt: 4,
+      refund: 0,
+      unrefunded: 30_000,
+    });
+    expect(summarizeRefund({ ...args, withdrawal: { ...wd, refundByAttd: true } })).toMatchObject({
+      refund: 13_333,
+      unrefunded: 16_667,
+    });
+    // 되돌리면(null) 일반 계산 그대로
+    expect(summarizeRefund({ ...args, withdrawal: null })).toEqual(summarizeRefund(args));
+  });
+
+  it("중도 이탈 「출석만큼 환급」은 이탈일까지 열린 벙만 센다 — 당일은 세고, KST 날짜로 자른다", () => {
+    // 토요일 아침 7시(KST) 벙 = UTC 로는 금요일 22시. UTC 날짜로 자르면 하루 밀려 당일 벙이 빠진다.
+    const links = [
+      { gthrId: "a", wkNo: 1, sessType: "TRAINING" as const, held: true, sttAt: "2026-11-27T22:00:00Z" }, // KST 11-28
+      { gthrId: "b", wkNo: 2, sessType: "TRAINING" as const, held: true, sttAt: "2026-12-04T22:00:00Z" }, // KST 12-05
+      { gthrId: "c", wkNo: 3, sessType: "TRAINING" as const, held: true, sttAt: "2026-12-11T22:00:00Z" }, // KST 12-12
+    ];
+    const attended = new Set(["a", "b", "c"]);
+    expect(countAttd(links, attended, 1)).toBe(3);
+    expect(countAttd(links, attended, 1, "2026-12-05")).toBe(2); // 이탈 당일 벙은 센다
+    expect(countAttd(links, attended, 1, "2026-12-04")).toBe(1);
+    expect(countAttd(links, attended, 1, null)).toBe(3);
+
+    const args = { joinWkNo: 1, depositAmt: 30_000, links, attendedGthrIds: attended, cfg: CFG };
+    const wd = { dt: "2026-12-05", rsnTxt: null, refundByAttd: true };
+    // 이탈 뒤(12-12) 참석은 환급 출석이 아니다: 2/9 × 30,000
+    expect(summarizeRefund({ ...args, withdrawal: wd })).toMatchObject({ attdCnt: 2, refund: 6_666, unrefunded: 23_334 });
+    expect(summarizeRefund(args)).toMatchObject({ attdCnt: 3, refund: 10_000 });
+  });
+
+  it("isActivePrt: 승인됐고 이탈하지 않은 사람만 참가 중이다", () => {
+    const wd = { dt: "2026-12-02", rsnTxt: null, refundByAttd: false };
+    expect(isActivePrt({ aprvYn: true })).toBe(true);
+    expect(isActivePrt({ aprvYn: true, withdrawal: null })).toBe(true);
+    expect(isActivePrt({ aprvYn: true, withdrawal: wd })).toBe(false);
+    expect(isActivePrt({ aprvYn: false })).toBe(false);
   });
 });
 

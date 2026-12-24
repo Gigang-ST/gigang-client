@@ -29,10 +29,16 @@ export function resolvePbView(raw: string | undefined, approved: boolean): { tab
 }
 
 /**
- * 안내 탭 맨 위에 세울 「지금 할 일」 — 미신청이면 신청, 입금 대기면 입금 안내, 그 밖엔 없음.
+ * 안내 탭 맨 위에 세울 「지금 할 일」 — 미신청이면 신청, 입금 대기면 입금 안내, 중도 이탈이면 이탈 안내, 그 밖엔 없음.
  * 종료된 프로젝트(보관용)에선 할 일이 없다 — 끝난 클래스에 신청 버튼을 세우면 누르고 나서야 거절당한다.
  */
-export function pbGuideTop(readOnly: boolean, me: { aprvYn: boolean } | null): "apply" | "pending" | null {
+export function pbGuideTop(
+  readOnly: boolean,
+  me: { aprvYn: boolean; withdrawal?: unknown } | null,
+): "apply" | "pending" | "withdrawn" | null {
+  // 중도 이탈(#794)은 끝난 프로젝트에서도 알린다 — 「할 일」이 아니라 「내 상태」라서, 안 세우면 이탈자는
+  // 내 현황 탭이 왜 없는지 알 길이 없다
+  if (me?.aprvYn && me.withdrawal) return "withdrawn";
   if (readOnly) return null;
   if (!me) return "apply";
   return me.aprvYn ? null : "pending";
